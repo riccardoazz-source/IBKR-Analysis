@@ -105,6 +105,51 @@ export function extractMeta(xml: string): FlexMeta {
   };
 }
 
+/**
+ * IBKR caps both a saved query's period and the fd/td override at 365 days, and
+ * a rolling "last N days" window would eventually drop the account's opening
+ * from view. So the history is requested as consecutive windows from a fixed
+ * start date to today. Dates are yyyymmdd, inclusive on both ends.
+ */
+export function planWindows(fromYmd: string, toYmd: string, maxDays = 365): { fd: string; td: string }[] {
+  const DAY = 86400000;
+  const parse = (y: string) => new Date(Date.UTC(+y.slice(0, 4), +y.slice(4, 6) - 1, +y.slice(6, 8)));
+  const fmt = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, "");
+  const end = parse(toYmd);
+  const out: { fd: string; td: string }[] = [];
+  for (let start = parse(fromYmd); start <= end; ) {
+    const stop = new Date(Math.min(+start + (maxDays - 1) * DAY, +end));
+    out.push({ fd: fmt(start), td: fmt(stop) });
+    start = new Date(+stop + DAY);
+  }
+  return out;
+}
+
+/**
+ * Merge several window responses into one document. The parser only looks at
+ * FlexStatement elements, grouped by account and sorted by fromDate, so laying
+ * the windows' statements side by side is exactly a longer export.
+ */
+export function stitchStatements(responses: string[]): string {
+  const blocks: string[] = [];
+  let root: string | null = null;
+  for (const xml of responses) {
+    root ??= xml.match(/<FlexQueryResponse\b[^>]*>/)?.[0] ?? null;
+    for (const m of xml.matchAll(/<FlexStatement\b[^>]*>[\s\S]*?<\/FlexStatement>/g)) blocks.push(m[0]);
+  }
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    root ?? '<FlexQueryResponse type="AF">',
+    `<FlexStatements count="${blocks.length}">`,
+    ...blocks,
+    "</FlexStatements>",
+    "</FlexQueryResponse>",
+    "",
+  ].join("\n");
+}
+
+export const todayYmd = (d: Date = new Date()) => d.toISOString().slice(0, 10).replace(/-/g, "");
+
 // The stored row has no "updated_at", so the fetch time rides in file_name. It
 // doubles as the "last refreshed" label in the UI and drives the cooldown.
 export function flexFileName(d: Date = new Date()): string {

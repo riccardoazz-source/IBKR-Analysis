@@ -145,7 +145,20 @@ function parseStatements(all: Element[]): ParsedData {
     });
   });
 
-  const dailyNav: DailyNavPoint[] = Object.entries(navMap)
+  // Daily NAV. The "Equity Summary in Base Currency" section carries one row per
+  // report date and is the proper source: a single statement spanning a year has
+  // just one ChangeInNAV, so the per-statement fallback below only yields a daily
+  // curve when the export happens to hold one statement per day.
+  const eqMap: Record<string, number> = {};
+  all.forEach((s) => {
+    s.querySelectorAll("EquitySummaryByReportDateInBase").forEach((el) => {
+      const d = el.getAttribute("reportDate") || "";
+      const total = parseFloat(el.getAttribute("total") || "NaN");
+      if (d && isFinite(total)) eqMap[d] = total;
+    });
+  });
+  const navSource = Object.keys(eqMap).length >= 2 ? eqMap : navMap;
+  const dailyNav: DailyNavPoint[] = Object.entries(navSource)
     .map(([d, total]) => ({ date: parseIBDate(d)!, total }))
     .filter((p) => p.date && isFinite(p.total))
     .sort((a, b) => +a.date - +b.date);
