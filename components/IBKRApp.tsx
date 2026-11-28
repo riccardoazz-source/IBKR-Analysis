@@ -3,7 +3,7 @@ import { useState, useRef, useMemo, useEffect, useCallback } from "react";
 import { CSS } from "@/lib/constants";
 import { fmtCcy } from "@/lib/formatters";
 import { xirr } from "@/lib/math";
-import { parseFlexXML, parseIBDate } from "@/lib/parser";
+import { parseFlexXMLMulti, parseIBDate, type MultiAccountData } from "@/lib/parser";
 import { supabase } from "@/lib/supabase";
 import OverviewTab from "@/components/tabs/OverviewTab";
 import IRRTab from "@/components/tabs/IRRTab";
@@ -34,6 +34,9 @@ function portfolioPayload(xml: string, fn: string, parsed: ParsedData, name: str
     nav_ending: parsed.nav.endingValue,
   };
 }
+
+// Default view for a freshly loaded file: the sum when there is one, else the only account.
+const defaultAccountSel = (m: MultiAccountData) => (m.combined ? "all" : m.accounts[0].account.id);
 
 /* ─── UploadModal ─── */
 function UploadModal({
@@ -162,7 +165,18 @@ function UploadModal({
 
 /* ─── Main app ─── */
 export default function IBKRApp() {
-  const [data, setData] = useState<ParsedData | null>(null);
+  const [multi, setMulti] = useState<MultiAccountData | null>(null);
+  const [accountSel, setAccountSel] = useState<string>("all");
+  // What the tabs render: one account, or all of them summed. Derived from the
+  // per-account parse so switching is instant and never re-reads the XML.
+  const data = useMemo<ParsedData | null>(() => {
+    if (!multi) return null;
+    if (accountSel !== "all") {
+      const one = multi.accounts.find((a) => a.account.id === accountSel);
+      if (one) return one;
+    }
+    return multi.combined ?? multi.accounts[0];
+  }, [multi, accountSel]);
   const [fileName, setFileName] = useState("");
   const [tab, setTab] = useState<Tab>("overview");
   const [benchmarks, setBenchmarks] = useState<Benchmarks | null>(null);
@@ -197,8 +211,8 @@ export default function IBKRApp() {
       const { data: row, error } = await supabase
         .from("ibkr_portfolios").select("xml_data,file_name").eq("id", id).single();
       if (error || !row) return;
-      const parsed = parseFlexXML(row.xml_data as string);
-      setData(parsed);
+      const m = parseFlexXMLMulti(row.xml_data as string);
+      setMulti(m); setAccountSel(defaultAccountSel(m));
       setFileName(row.file_name as string);
       setBenchmarks(null);
       setActivePortfolioId(id);
@@ -251,7 +265,7 @@ export default function IBKRApp() {
     if (!confirm("Delete this portfolio? This cannot be undone.")) return;
     if (supabase) await supabase.from("ibkr_portfolios").delete().eq("id", id);
     if (activePortfolioId === id) {
-      setData(null); setActivePortfolioId(null);
+      setMulti(null); setActivePortfolioId(null);
       localStorage.removeItem("ibkr_last_portfolio");
     }
     await loadPortfolios();
@@ -272,15 +286,43 @@ export default function IBKRApp() {
   const handleFile = async (f: File) => {
     try {
       const xml = await f.text();
-      const parsed = parseFlexXML(xml);
+      const m = parseFlexXMLMulti(xml);
+      const parsed = m.combined ?? m.accounts[0];
       // Show in UI immediately
-      setData(parsed); setFileName(f.name); setBenchmarks(null); setTab("overview");
+      setMulti(m); setAccountSel(defaultAccountSel(m)); setFileName(f.name); setBenchmarks(null); setTab("overview");
       setSaveError("");
       // Then show the save modal
       setPendingXml({ xml, fileName: f.name, parsed });
     } catch (e: unknown) {
       alert(e instanceof Error ? e.message : String(e));
     }
+  };
+
+  /* ── Refresh from IBKR (Flex Web Service) ── */
+  const [flexConfigured, setFlexConfigured] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  useEffect(() => {
+    fetch("/api/flex?probe=1")
+      .then((r) => r.json())
+      .then((j: { configured?: boolean }) => setFlexConfigured(!!j.configured))
+      .catch(() => { /* route absent or offline: keep the button hidden */ });
+  }, []);
+
+  const refreshFromIBKR = async () => {
+    setRefreshing(true);
+    try {
+      const r = await fetch("/api/flex", { method: "POST" });
+      const j = (await r.json()) as { error?: string; portfolioId?: string };
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      await loadPortfolios();
+      if (j.portfolioId) {
+        await loadPortfolioById(j.portfolioId);
+        localStorage.setItem("ibkr_last_portfolio", j.portfolioId);
+      }
+    } catch (e: unknown) {
+      alert(`IBKR refresh failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    setRefreshing(false);
   };
 
   /* ── Portfolio XIRR ── */
@@ -357,6 +399,12 @@ export default function IBKRApp() {
           </div>
         </div>
 
+        {flexConfigured && (
+          <button className="btn-p" style={{ width: "100%", marginBottom: 24 }} onClick={refreshFromIBKR} disabled={refreshing}>
+            {refreshing ? "Fetching from IBKR…" : "⟳ Fetch latest statement from IBKR"}
+          </button>
+        )}
+
         {/* Saved portfolios */}
         {portfolios.length > 0 && (
           <div className="card">
@@ -416,6 +464,21 @@ export default function IBKRApp() {
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{activePortfolioName}</span>
             <span style={{ fontSize: 9, color: "#9ca3af", flexShrink: 0 }}>▼</span>
           </button>
+          {multi && multi.accounts.length > 1 && (
+            <select
+              value={accountSel}
+              onChange={(e) => setAccountSel(e.target.value)}
+              title="Which account to show"
+              style={{ padding: "4px 8px", border: "1px solid #e5e7eb", borderRadius: 7, fontSize: 12, color: "#374151", background: "#f9fafb", fontFamily: "inherit", fontWeight: 600, cursor: "pointer", outline: "none" }}
+            >
+              {multi.combined && <option value="all">All accounts</option>}
+              {multi.accounts.map((a) => (
+                <option key={a.account.id} value={a.account.id}>
+                  {a.account.alias ? `${a.account.alias} (${a.account.id})` : a.account.id}
+                </option>
+              ))}
+            </select>
+          )}
           {!sbOk && <span className="pill pill-r" style={{ fontSize: 10 }}>Supabase ✗</span>}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -427,6 +490,11 @@ export default function IBKRApp() {
             <div style={{ fontSize: 13, fontWeight: 700, color: pnlTotal >= 0 ? "#16a34a" : "#dc2626" }}>{pnlTotal >= 0 ? "▲" : "▼"} {fmtCcy(Math.abs(pnlTotal), data.account.currency)}</div>
             <div style={{ fontSize: 9, color: "#9ca3af", textTransform: "uppercase", letterSpacing: ".06em" }}>P&L</div>
           </div>
+          {flexConfigured && (
+            <button className="btn-p" style={{ fontSize: 12, padding: "5px 12px" }} onClick={refreshFromIBKR} disabled={refreshing} title="Fetch the latest statement from IBKR">
+              {refreshing ? "⟳ …" : "⟳ IBKR"}
+            </button>
+          )}
           <button className="btn-p" style={{ fontSize: 12, padding: "5px 12px" }} onClick={() => uploadRef.current?.click()}>📤</button>
         </div>
       </div>

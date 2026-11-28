@@ -1,0 +1,117 @@
+// Helpers for IBKR's Flex Web Service — the same Flex Query the user downloads by
+// hand, fetched by URL with a token. Kept free of Next and Supabase so the API
+// route stays thin and these can be exercised with plain node.
+//
+// Protocol (v3):
+//   1. GET {FLEX_BASE}/SendRequest?t=TOKEN&q=QUERY_ID&v=3  → a ReferenceCode
+//   2. GET {Url}/GetStatement?t=TOKEN&q=REFERENCE&v=3        → the statement XML,
+//      or ErrorCode 1019 while IBKR is still generating it.
+
+export const FLEX_BASE = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService";
+
+export type FlexAck =
+  | { status: "ok"; referenceCode: string; url: string }
+  | { status: "error"; code: string; message: string };
+
+export type FlexStatementStatus =
+  | { status: "ok" }
+  | { status: "pending"; code: string; message: string }
+  | { status: "error"; code: string; message: string };
+
+function tag(xml: string, name: string): string | null {
+  const m = xml.match(new RegExp(`<${name}>([^<]*)</${name}>`));
+  return m ? m[1].trim() : null;
+}
+
+function attr(fragment: string, name: string): string | null {
+  const m = fragment.match(new RegExp(`\\b${name}="([^"]*)"`));
+  return m ? m[1] : null;
+}
+
+/** Response to SendRequest: a reference code to poll, or an error. */
+export function parseSendResponse(xml: string): FlexAck {
+  const ref = tag(xml, "ReferenceCode");
+  if (tag(xml, "Status") === "Success" && ref) {
+    return { status: "ok", referenceCode: ref, url: tag(xml, "Url") || `${FLEX_BASE}/GetStatement` };
+  }
+  return {
+    status: "error",
+    code: tag(xml, "ErrorCode") || "?",
+    message: tag(xml, "ErrorMessage") || "Unexpected response from IBKR",
+  };
+}
+
+// Codes IBKR documents as "please try again shortly": generation in progress
+// (1019), data not ready yet (1001, 1004–1009, 1021) and the per-token rate
+// limit (1018: one request per second, ten per minute).
+const RETRY_CODES = new Set(["1001", "1004", "1005", "1006", "1007", "1008", "1009", "1018", "1019", "1021"]);
+
+/** Response to GetStatement: the statement, "not ready yet", or an error. */
+export function classifyStatement(xml: string): FlexStatementStatus {
+  if (/<FlexQueryResponse[\s>]/.test(xml)) return { status: "ok" };
+  const code = tag(xml, "ErrorCode") || "?";
+  const message = tag(xml, "ErrorMessage") || "Unexpected response from IBKR";
+  return { status: RETRY_CODES.has(code) ? "pending" : "error", code, message };
+}
+
+export interface FlexMeta {
+  accountIds: string[];
+  alias: string | null;
+  currency: string | null;
+  fromDate: string | null;
+  toDate: string | null;
+  /** Sum over accounts of the ending NAV of each account's latest statement. */
+  navEnding: number | null;
+}
+
+/**
+ * The handful of fields the portfolio list shows, pulled with regexes so the
+ * server route can fill them without a DOM. The full parse still happens in the
+ * browser with parseFlexXML.
+ */
+export function extractMeta(xml: string): FlexMeta {
+  const latest = new Map<string, { toDate: string; ending: number | null }>();
+  let fromDate: string | null = null;
+  let toDate: string | null = null;
+
+  for (const m of xml.matchAll(/<FlexStatement\b([^>]*)>([\s\S]*?)<\/FlexStatement>/g)) {
+    const head = m[1];
+    const body = m[2];
+    const acct = attr(head, "accountId") || "?";
+    const f = attr(head, "fromDate");
+    const t = attr(head, "toDate");
+    // yyyymmdd, so string order is date order
+    if (f && (!fromDate || f < fromDate)) fromDate = f;
+    if (t && (!toDate || t > toDate)) toDate = t;
+    const nav = body.match(/<ChangeInNAV\b[^>]*>/);
+    const ending = nav ? parseFloat(attr(nav[0], "endingValue") || "NaN") : NaN;
+    const prev = latest.get(acct);
+    if (t && (!prev || t > prev.toDate)) latest.set(acct, { toDate: t, ending: isFinite(ending) ? ending : null });
+  }
+
+  const endings = [...latest.values()].map((v) => v.ending);
+  const navEnding = endings.length && endings.every((e) => e != null)
+    ? endings.reduce((s, e) => s + (e as number), 0)
+    : null;
+  const info = xml.match(/<AccountInformation\b[^>]*>/)?.[0] || "";
+
+  return {
+    accountIds: [...latest.keys()],
+    alias: attr(info, "acctAlias"),
+    currency: attr(info, "currency"),
+    fromDate,
+    toDate,
+    navEnding,
+  };
+}
+
+// The stored row has no "updated_at", so the fetch time rides in file_name. It
+// doubles as the "last refreshed" label in the UI and drives the cooldown.
+export function flexFileName(d: Date = new Date()): string {
+  return `flex_${d.toISOString().slice(0, 19).replace(/:/g, "-")}Z.xml`;
+}
+
+export function flexFileTime(name: string | null | undefined): Date | null {
+  const m = (name || "").match(/^flex_(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})Z\.xml$/);
+  return m ? new Date(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`) : null;
+}

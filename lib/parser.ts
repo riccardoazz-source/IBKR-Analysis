@@ -1,4 +1,4 @@
-import type { ParsedData, Position, CashTxn, Trade, Transfer, DailyNavPoint, NAVSummary, AccountInfo } from "./types";
+import type { ParsedData, Position, CashTxn, Trade, Transfer, DailyNavPoint, NAVSummary, AccountInfo, CashByCcy } from "./types";
 
 export function parseIBDate(s: string | null | undefined): Date | null {
   if (!s) return null;
@@ -36,18 +36,51 @@ const NAV_EXTRA = [
   "linkingAdjustments",
 ];
 
-export function parseFlexXML(xml: string): ParsedData {
+export interface MultiAccountData {
+  /** One ParsedData per account, in document order. */
+  accounts: ParsedData[];
+  /** All accounts summed; null when there is only one, or their base currencies differ. */
+  combined: ParsedData | null;
+}
+
+/**
+ * A Flex Query can cover several accounts, each arriving as its own set of
+ * FlexStatement elements. They must be parsed per account and then combined:
+ * treating them as consecutive periods of one account takes the starting value
+ * from one account and the ending value from another, and double-counts flows.
+ */
+export function parseFlexXMLMulti(xml: string): MultiAccountData {
   const doc = new DOMParser().parseFromString(xml, "text/xml");
   const all = [...doc.querySelectorAll("FlexStatement")];
   if (!all.length) throw new Error("No FlexStatement found");
 
+  const groups = new Map<string, Element[]>();
+  all.forEach((s) => {
+    const id = s.getAttribute("accountId") || "";
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id)!.push(s);
+  });
+
+  const accounts = [...groups.values()].map(parseStatements);
+  const currencies = new Set(accounts.map((a) => a.account.currency));
+  const combined = accounts.length > 1 && currencies.size === 1 ? combineAccounts(accounts) : null;
+  return { accounts, combined };
+}
+
+/** Single-account view: the combined total, or the lone account. */
+export function parseFlexXML(xml: string): ParsedData {
+  const m = parseFlexXMLMulti(xml);
+  return m.combined ?? m.accounts[0];
+}
+
+function parseStatements(all: Element[]): ParsedData {
   all.sort((a, b) =>
     (a.getAttribute("fromDate") || "").localeCompare(b.getAttribute("fromDate") || "")
   );
 
   const first = all[0];
   const last = all[all.length - 1];
-  const ai = doc.querySelector("AccountInformation");
+  const ai = all.map((s) => s.querySelector("AccountInformation")).find(Boolean) ?? null;
 
   const account: AccountInfo = {
     id: first.getAttribute("accountId") || "",
@@ -249,5 +282,73 @@ export function parseFlexXML(xml: string): ParsedData {
     dividends,
     withholding: cashTxns.filter((t) => t.type === "Withholding Tax"),
     deposits: cashTxns.filter((t) => t.type === "Deposits/Withdrawals"),
+  };
+}
+
+// Sum several accounts' daily NAV series by date. Their dates don't line up
+// exactly, so each account carries its last known value forward and counts as
+// 0 before its first point — which is what an account that didn't exist yet
+// is worth.
+function combineDailyNav(series: DailyNavPoint[][]): DailyNavPoint[] {
+  const dates = [...new Set(series.flatMap((s) => s.map((p) => +p.date)))].sort((a, b) => a - b);
+  const idx = series.map(() => 0);
+  const last = series.map(() => 0);
+  return dates.map((ts) => {
+    let total = 0;
+    series.forEach((s, i) => {
+      while (idx[i] < s.length && +s[idx[i]].date <= ts) {
+        last[i] = s[idx[i]].total;
+        idx[i]++;
+      }
+      total += last[i];
+    });
+    return { date: new Date(ts), total };
+  });
+}
+
+function flat<T>(parts: ParsedData[], pick: (p: ParsedData) => T[]): T[] {
+  return parts.flatMap(pick);
+}
+
+function combineAccounts(parts: ParsedData[]): ParsedData {
+  const navKeys = Object.keys(parts[0].nav) as (keyof NAVSummary)[];
+  const nav = Object.fromEntries(
+    navKeys.map((k) => [k, parts.reduce((s, p) => s + (p.nav[k] || 0), 0)])
+  ) as unknown as NAVSummary;
+  nav.twr = 0; // a rate, meaningless summed; nothing reads it from here
+
+  const cashByCcy: Record<string, CashByCcy> = {};
+  parts.forEach((p) =>
+    Object.values(p.cashByCcy).forEach((b) => {
+      const cur = cashByCcy[b.currency];
+      cashByCcy[b.currency] = cur ? { ...cur, endingCash: cur.endingCash + b.endingCash } : { ...b };
+    })
+  );
+
+  const froms = parts.map((p) => p.account.fromDate).filter(Boolean).sort();
+  const tos = parts.map((p) => p.account.toDate).filter(Boolean).sort();
+
+  return {
+    account: {
+      id: parts.map((p) => p.account.id).join(" + "),
+      alias: "All accounts",
+      currency: parts[0].account.currency,
+      name: parts.map((p) => p.account.alias || p.account.id).join(" + "),
+      fromDate: froms[0] || "",
+      toDate: tos[tos.length - 1] || "",
+    },
+    nav,
+    positions: flat(parts, (p) => p.positions),
+    cashTxns: flat(parts, (p) => p.cashTxns),
+    cashByCcy,
+    dailyNav: combineDailyNav(parts.map((p) => p.dailyNav)),
+    trades: flat(parts, (p) => p.trades),
+    // A transfer between the two accounts shows up once with each sign and nets
+    // to zero here — correct, since no capital entered or left the whole.
+    transfers: flat(parts, (p) => p.transfers),
+    accountTransferTotal: parts.reduce((s, p) => s + p.accountTransferTotal, 0),
+    dividends: flat(parts, (p) => p.dividends),
+    withholding: flat(parts, (p) => p.withholding),
+    deposits: flat(parts, (p) => p.deposits),
   };
 }
