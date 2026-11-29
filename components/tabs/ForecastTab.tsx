@@ -269,7 +269,11 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
 
   const loading = (Object.values(yahoo) as Fetch<YahooHistory>[]).filter((f) => f.state === "loading").length;
   const sum12 = (f: HoldingForecast, pick: (p: Payment) => number) => f.payments.filter((p) => p.pay <= in12).reduce((s, p) => s + pick(p), 0);
-  const rows = [...forecasts].sort((a, b) => sum12(b, (p) => p.gross) - sum12(a, (p) => p.gross));
+  // By next pay date; same day → larger first; nothing projected → last.
+  const rows = [...forecasts].sort((a, b) => {
+    const da = a.payments[0]?.pay ?? "9999", db = b.payments[0]?.pay ?? "9999";
+    return da !== db ? da.localeCompare(db) : sum12(b, (p) => p.gross) - sum12(a, (p) => p.gross);
+  });
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -348,7 +352,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
       </div>
 
       <div className="card">
-        <div className="st">By holding · tap a row for its dates</div>
+        <div className="st">By holding · by next pay date · tap a row for its dates</div>
         <div className="tbl-x"><table>
           <thead><tr>
             <th>Symbol</th><th>Frequency</th>
