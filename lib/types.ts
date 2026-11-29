@@ -20,6 +20,8 @@ export interface Position {
   /** value at today's rate minus costBasisBase: includes the currency effect */
   unrealizedPnlBase: number;
   costFxSource: "trades" | "partial" | "current";
+  /** unrealized P&L of shares with no trade in the period (transfers in), base currency */
+  unrealizedNoTradeBase: number;
 }
 
 export interface CashTxn {
@@ -51,6 +53,10 @@ export interface Trade {
   commission: number;
   transactionID: string;
   accountId: string;
+  /** shares of this purchase still held (FIFO); 0 for sells and fully sold buys */
+  openQty: number;
+  /** unrealized P&L of those shares at today's value and rate, base currency; null when none are held */
+  unrealizedPnlBase: number | null;
 }
 
 export interface Transfer {

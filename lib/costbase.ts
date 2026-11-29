@@ -1,72 +1,102 @@
-// The FX rate a position's cost was actually paid at.
+// What a position cost in the base currency, lot by lot.
 //
 // IBKR reports a position's cost basis in the security's own currency. Turning
-// it into the base currency at today's rate — as a naive cost × fxRate does —
-// hides the currency effect: a USD fund bought when the dollar was weaker shows
-// the same EUR cost as if bought today, and its EUR P&L is wrong by the move in
-// EUR/USD since. Each trade, though, carries the rate of its own day. Rebuilding
-// the lots still held (FIFO, as IBKR does) and weighting their rates by their
-// local cost gives the rate the remaining position was really bought at.
+// it into the base currency at today's rate hides the currency effect: a USD
+// fund bought when the dollar stood elsewhere shows a EUR cost as if bought
+// today. Each trade, though, carries the rate of its own day. Rebuilding the
+// lots still held (FIFO, as IBKR does) — each with its share of the purchase
+// commission and its own rate — gives the real base-currency cost, and the same
+// lots give every open trade its own unrealized P&L, so the trades add up to the
+// position exactly.
 
-export interface LotTrade {
+export interface LotTrade<T = unknown> {
   /** ms since epoch; only the order matters */
   t: number;
   /** signed: positive buys, negative sells */
   quantity: number;
   tradePrice: number;
+  /** signed as IBKR reports it: negative is a cost */
+  commission: number;
   /** to the base currency, on the trade's day */
   fxRate: number;
+  /** the caller's own trade object, handed back on each lot */
+  ref?: T;
 }
 
-export interface AcquisitionFx {
+export interface OpenLot<T = unknown> {
+  ref?: T;
+  /** shares of this purchase still held */
+  qty: number;
+  /** local cost of those shares: price × qty plus their share of the commission */
+  localCost: number;
   fx: number;
+}
+
+export interface PositionCost<T = unknown> {
+  lots: OpenLot<T>[];
+  /** the position's cost in the base currency */
+  costBase: number;
   /**
-   * trades: every share still held is covered by a trade in the period ·
-   * partial: some came from before the period or a transfer and use today's rate ·
-   * current: no usable trades (or a short), today's rate throughout
+   * trades: every share held is a lot from a trade in the period ·
+   * partial: some shares (transfers in, or bought before the period) have no
+   * trade and are costed at today's rate · current: no usable trades at all
    */
   source: "trades" | "partial" | "current";
+  /** local cost not covered by any lot, costed at today's rate */
+  uncoveredLocal: number;
+  uncoveredQty: number;
 }
 
-export function acquisitionFx(trades: LotTrade[], positionQty: number, currentFx: number): AcquisitionFx {
-  if (!(positionQty > 0) || !trades.length) return { fx: currentFx, source: "current" };
+export function positionCost<T>(trades: LotTrade<T>[], positionQty: number, costBasisLocal: number, currentFx: number): PositionCost<T> {
+  const none = (): PositionCost<T> => ({ lots: [], costBase: costBasisLocal * currentFx, source: "current", uncoveredLocal: costBasisLocal, uncoveredQty: positionQty });
+  if (!(positionQty > 0) || !trades.length) return none();
 
-  const lots: { q: number; price: number; fx: number }[] = [];
+  const lots: OpenLot<T>[] = [];
   for (const tr of [...trades].sort((a, b) => a.t - b.t)) {
     if (tr.quantity > 0) {
-      lots.push({ q: tr.quantity, price: tr.tradePrice, fx: tr.fxRate > 0 ? tr.fxRate : currentFx });
+      lots.push({ ref: tr.ref, qty: tr.quantity, localCost: tr.quantity * tr.tradePrice + Math.abs(tr.commission || 0), fx: tr.fxRate > 0 ? tr.fxRate : currentFx });
     } else if (tr.quantity < 0) {
-      let left = -tr.quantity;
-      while (left > 1e-9 && lots.length) {
-        const take = Math.min(left, lots[0].q);
-        lots[0].q -= take;
-        left -= take;
-        if (lots[0].q <= 1e-9) lots.shift();
-      }
+      consume(lots, -tr.quantity);
     }
   }
-
-  let held = lots.reduce((s, l) => s + l.q, 0);
   // More shares in the lots than held: a sale the period doesn't show — the
-  // oldest lots are the ones gone (FIFO).
-  while (held - positionQty > 1e-9 && lots.length) {
-    const drop = Math.min(held - positionQty, lots[0].q);
-    lots[0].q -= drop;
-    held -= drop;
-    if (lots[0].q <= 1e-9) lots.shift();
-  }
-  if (held <= 1e-9) return { fx: currentFx, source: "current" };
+  // oldest are the ones gone (FIFO).
+  const held = lots.reduce((s, l) => s + l.qty, 0);
+  if (held - positionQty > 1e-9) consume(lots, held - positionQty);
+  if (!lots.length) return none();
 
-  let num = 0, den = 0;
-  for (const l of lots) { num += l.q * l.price * l.fx; den += l.q * l.price; }
-  // Fewer shares in the lots than held: the rest came in by transfer or before
-  // the period, at a rate we don't know — today's stands in for it.
-  const uncovered = positionQty - held;
-  if (uncovered > 1e-9) {
-    const avgPrice = den / held;
-    num += uncovered * avgPrice * currentFx;
-    den += uncovered * avgPrice;
+  const lotQty = lots.reduce((s, l) => s + l.qty, 0);
+  const uncoveredQty = Math.max(0, positionQty - lotQty);
+  let lotLocal = lots.reduce((s, l) => s + l.localCost, 0);
+  // When the lots are the whole position, IBKR's own cost basis is the truth for
+  // the local amount (it includes commissions even when the query's trade rows
+  // don't): spread it over the lots in proportion, keeping each lot's rate.
+  if (uncoveredQty <= 1e-9 && lotLocal > 0 && costBasisLocal > 0) {
+    const k = costBasisLocal / lotLocal;
+    lots.forEach((l) => { l.localCost *= k; });
+    lotLocal = costBasisLocal;
   }
-  if (!(den > 0)) return { fx: currentFx, source: "current" };
-  return { fx: num / den, source: uncovered > 1e-9 ? "partial" : "trades" };
+  const lotBase = lots.reduce((s, l) => s + l.localCost * l.fx, 0);
+  // Whatever of IBKR's cost basis the lots don't account for (shares transferred
+  // in, or bought before the period) is costed at today's rate.
+  const uncoveredLocal = uncoveredQty > 1e-9 ? Math.max(0, costBasisLocal - lotLocal) : 0;
+  return {
+    lots,
+    costBase: lotBase + uncoveredLocal * currentFx,
+    source: uncoveredQty > 1e-9 ? "partial" : "trades",
+    uncoveredLocal,
+    uncoveredQty,
+  };
+}
+
+function consume(lots: OpenLot<unknown>[], qty: number) {
+  let left = qty;
+  while (left > 1e-9 && lots.length) {
+    const lot = lots[0];
+    const take = Math.min(left, lot.qty);
+    lot.localCost -= lot.localCost * (take / lot.qty);
+    lot.qty -= take;
+    left -= take;
+    if (lot.qty <= 1e-9) lots.shift();
+  }
 }

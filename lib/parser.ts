@@ -1,4 +1,4 @@
-import { acquisitionFx } from "./costbase";
+import { positionCost } from "./costbase";
 import type { ParsedData, Position, CashTxn, Trade, Transfer, DailyNavPoint, NAVSummary, AccountInfo, CashByCcy, DividendAccrual } from "./types";
 
 export function parseIBDate(s: string | null | undefined): Date | null {
@@ -254,6 +254,7 @@ function parseStatements(all: Element[]): ParsedData {
     costBasisBase: 0,
     unrealizedPnlBase: 0,
     costFxSource: "current" as Position["costFxSource"],
+    unrealizedNoTradeBase: 0,
   })).filter((p) => p.position !== 0);
 
   // Cash per currency. The Cash Report carries no FX rate of its own (reading a
@@ -339,27 +340,44 @@ function parseStatements(all: Element[]): ParsedData {
         fxRate: parseFloat(el.getAttribute("fxRateToBase") || "1"),
         // Only present when the Flex query includes the commission column; the
         // account-level ChangeInNAV total is the fallback where it is missing.
+        // Net Cash is proceeds after commission, so it recovers the commission
+        // when the query has that column but not the commission itself.
         commission: parseFloat(
           el.getAttribute("ibCommission") ??
           el.getAttribute("commission") ??
           el.getAttribute("brokerCommission") ??
-          "0"
-        ),
+          (el.getAttribute("netCash") != null && el.getAttribute("proceeds") != null
+            ? String(parseFloat(el.getAttribute("netCash")!) - parseFloat(el.getAttribute("proceeds")!))
+            : "0")
+        ) || 0,
         transactionID: el.getAttribute("transactionID") || "",
         accountId: account.id,
+        openQty: 0,
+        unrealizedPnlBase: null as number | null,
       }))
     )
     .filter((t) => t.symbol);
 
-  // Each position's cost in the base currency at the rates it was bought at.
+  // Each position's cost in the base currency, lot by lot at the rates they were
+  // bought at; the same lots give each open purchase its own unrealized P&L, so
+  // the trades add up to the position (plus any shares with no trade).
   positions.forEach((p) => {
     const own = trades
       .filter((t) => t.symbol === p.symbol && t.currency === p.currency)
-      .map((t) => ({ t: t.date ? +t.date : 0, quantity: t.quantity, tradePrice: t.tradePrice, fxRate: t.fxRate }));
-    const { fx, source } = acquisitionFx(own, p.position, p.fxRate);
-    p.costBasisBase = p.costBasis * fx;
+      .map((t) => ({ t: t.date ? +t.date : 0, quantity: t.quantity, tradePrice: t.tradePrice, commission: t.commission, fxRate: t.fxRate, ref: t }));
+    const pc = positionCost(own, p.position, p.costBasis, p.fxRate);
+    const valuePerShareBase = p.position ? (p.positionValue / p.position) * p.fxRate : 0;
+    pc.lots.forEach((l) => {
+      const t = l.ref!;
+      t.openQty += l.qty;
+      t.unrealizedPnlBase = (t.unrealizedPnlBase ?? 0) + l.qty * valuePerShareBase - l.localCost * l.fx;
+    });
+    p.costBasisBase = pc.costBase;
     p.unrealizedPnlBase = p.positionValue * p.fxRate - p.costBasisBase;
-    p.costFxSource = source;
+    p.costFxSource = pc.source;
+    p.unrealizedNoTradeBase = pc.source === "current"
+      ? p.unrealizedPnlBase
+      : pc.uncoveredQty * valuePerShareBase - pc.uncoveredLocal * p.fxRate;
   });
 
   // Dividend accruals give each dividend's ex-date and pay date, which the cash

@@ -117,7 +117,7 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
   const posMap = positions.reduce<Record<string, typeof positions[0]>>((m, p) => {
     const prev = m[p.symbol];
     m[p.symbol] = prev && prev.currency === p.currency
-      ? { ...prev, position: prev.position + p.position, positionValue: prev.positionValue + p.positionValue, costBasis: prev.costBasis + p.costBasis, costBasisBase: prev.costBasisBase + p.costBasisBase, unrealizedPnlBase: prev.unrealizedPnlBase + p.unrealizedPnlBase }
+      ? { ...prev, position: prev.position + p.position, positionValue: prev.positionValue + p.positionValue, costBasis: prev.costBasis + p.costBasis, costBasisBase: prev.costBasisBase + p.costBasisBase, unrealizedPnlBase: prev.unrealizedPnlBase + p.unrealizedPnlBase, unrealizedNoTradeBase: prev.unrealizedNoTradeBase + p.unrealizedNoTradeBase }
       : p;
     return m;
   }, {});

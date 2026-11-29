@@ -5,7 +5,7 @@ import Stat from "@/components/Stat";
 import type { ParsedData } from "@/lib/types";
 
 export default function TransactionsTab({ data }: { data: ParsedData }) {
-  const { cashTxns, trades, account, nav } = data;
+  const { cashTxns, trades, account, nav, positions } = data;
   const [section, setSection] = useState<"trades" | "cash">("trades");
   const [cashQ, setCashQ] = useState("");
   const [tradeQ, setTradeQ] = useState("");
@@ -31,6 +31,13 @@ export default function TransactionsTab({ data }: { data: ParsedData }) {
   const tradeCommBase = trades.reduce((s, t) => s + t.commission * t.fxRate, 0);
   const commFromTrades = Math.abs(tradeCommBase) > 0.005;
   const totalCommBase = commFromTrades ? tradeCommBase : (nav.commissions || 0);
+
+  // Unrealized P&L, trade by trade: each purchase still (partly) held carries its
+  // own, from the same lots that cost the positions (lib/costbase), so these add
+  // up to the positions' total once shares with no trade are counted.
+  const tradeUnrealized = trades.reduce((s, t) => s + (t.unrealizedPnlBase ?? 0), 0);
+  const noTradeUnrealized = positions.reduce((s, p) => s + p.unrealizedNoTradeBase, 0);
+  const positionsUnrealized = positions.reduce((s, p) => s + p.unrealizedPnlBase, 0);
   const symbolsWithPnl = realizedBySymbol.filter((r) => r.totalPnl !== 0);
 
   const filteredTrades = useMemo(() => {
@@ -101,7 +108,7 @@ export default function TransactionsTab({ data }: { data: ParsedData }) {
                 <input className="search-box" placeholder="Search symbol, BUY/SELL…" value={tradeQ} onChange={(e) => setTradeQ(e.target.value)} />
                 <div style={{ overflowX: "auto" }}>
                   <table className="stack-sm">
-                    <thead><tr><th>Date</th><th style={{ textAlign: "left" }}>Symbol</th><th style={{ textAlign: "left" }}>B/S</th><th style={{ textAlign: "right" }}>Qty</th><th style={{ textAlign: "right" }}>Price</th><th style={{ textAlign: "right" }}>Proceeds</th><th style={{ textAlign: "right" }}>Commission</th><th style={{ textAlign: "right" }}>Realized P&L</th><th>CCY</th></tr></thead>
+                    <thead><tr><th>Date</th><th style={{ textAlign: "left" }}>Symbol</th><th style={{ textAlign: "left" }}>B/S</th><th style={{ textAlign: "right" }}>Qty</th><th style={{ textAlign: "right" }}>Price</th><th style={{ textAlign: "right" }}>Proceeds</th><th style={{ textAlign: "right" }}>Commission</th><th style={{ textAlign: "right" }}>Realized P&L</th><th style={{ textAlign: "right" }}>Open qty</th><th style={{ textAlign: "right" }}>Unrealized ({account.currency})</th><th>CCY</th></tr></thead>
                     <tbody>
                       {filteredTrades.map((t, i) => (
                         <tr key={t.transactionID || i}>
@@ -113,12 +120,37 @@ export default function TransactionsTab({ data }: { data: ParsedData }) {
                           <td style={{ textAlign: "right" }}>{fmtNum(t.proceeds, 2)}</td>
                           <td style={{ textAlign: "right", color: "#dc2626" }}>{t.commission ? fmtNum(t.commission, 2) : "—"}</td>
                           <td style={{ textAlign: "right", fontWeight: 600 }} className={t.fifoPnlRealized > 0 ? "pos" : t.fifoPnlRealized < 0 ? "neg" : "muted"}>{t.fifoPnlRealized !== 0 ? fmtNum(t.fifoPnlRealized, 2) : "—"}</td>
+                          <td style={{ textAlign: "right", color: t.openQty > 0 ? "#374151" : "#9ca3af" }}>{t.openQty > 0 ? fmtNum(t.openQty, t.openQty % 1 ? 2 : 0) : "—"}</td>
+                          <td style={{ textAlign: "right", fontWeight: 600 }} className={t.unrealizedPnlBase == null ? "muted" : t.unrealizedPnlBase >= 0 ? "pos" : "neg"}>
+                            {t.unrealizedPnlBase == null ? "—" : fmtCcy(t.unrealizedPnlBase, account.currency)}
+                          </td>
                           <td style={{ color: "#9ca3af" }}>{t.currency}</td>
                         </tr>
                       ))}
                     </tbody>
-                    <tfoot><tr><td colSpan={6}>TOTALS</td><td style={{ textAlign: "right", color: "#dc2626" }}>{fmtCcy(tradeCommBase, account.currency)}</td><td style={{ textAlign: "right" }} className={totalRealizedBase >= 0 ? "pos" : "neg"}>{fmtCcy(totalRealizedBase, account.currency)}</td><td></td></tr></tfoot>
+                    <tfoot><tr><td colSpan={6}>TOTALS</td><td style={{ textAlign: "right", color: "#dc2626" }}>{fmtCcy(tradeCommBase, account.currency)}</td><td style={{ textAlign: "right" }} className={totalRealizedBase >= 0 ? "pos" : "neg"}>{fmtCcy(totalRealizedBase, account.currency)}</td><td></td><td style={{ textAlign: "right" }} className={tradeUnrealized >= 0 ? "pos" : "neg"}>{fmtCcy(tradeUnrealized, account.currency)}</td><td></td></tr></tfoot>
                   </table>
+                </div>
+                {/* How the open trades add up to the positions' unrealized P&L */}
+                <div style={{ marginTop: 10, padding: "8px 10px", background: "#f8f9fb", borderRadius: 8, fontSize: 12, display: "flex", flexDirection: "column", gap: 3 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                    <span style={{ color: "#6b7280" }}>Unrealized P&amp;L of open purchases</span>
+                    <span style={{ fontWeight: 600 }} className={tradeUnrealized >= 0 ? "pos" : "neg"}>{fmtCcy(tradeUnrealized, account.currency)}</span>
+                  </div>
+                  {Math.abs(noTradeUnrealized) > 0.005 && (
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                      <span style={{ color: "#6b7280" }}>+ shares with no trade in the period <span style={{ color: "#9ca3af" }}>(transfers in)</span></span>
+                      <span style={{ fontWeight: 600 }} className={noTradeUnrealized >= 0 ? "pos" : "neg"}>{fmtCcy(noTradeUnrealized, account.currency)}</span>
+                    </div>
+                  )}
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, borderTop: "1px solid #e5e7eb", paddingTop: 4 }}>
+                    <span style={{ fontWeight: 700, color: "#374151" }}>= Unrealized P&amp;L of positions</span>
+                    <span style={{ fontWeight: 700 }} className={positionsUnrealized >= 0 ? "pos" : "neg"}>{fmtCcy(positionsUnrealized, account.currency)}</span>
+                  </div>
+                  <div style={{ fontSize: 10.5, color: "#9ca3af", marginTop: 2 }}>
+                    Each open purchase: today&apos;s value of the shares still held, minus what they cost incl. commission, at the exchange rate of the purchase day.
+                    {!commFromTrades && " Per-trade commissions aren't in your Flex query (add IB Commission to the Trades section); costs still include them via IBKR's cost basis."}
+                  </div>
                 </div>
               </div>
             </>
