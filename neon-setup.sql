@@ -40,3 +40,10 @@ CREATE TABLE IF NOT EXISTS ibkr_exposure_overrides (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 -- exposure may carry a subcategory, stored as "Category › Subcategory".
+
+-- Names given to accounts in the app (header account menu ✎); they win over IBKR's alias.
+CREATE TABLE IF NOT EXISTS ibkr_account_names (
+  account_id text        PRIMARY KEY,
+  name       text        NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);

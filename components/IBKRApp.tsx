@@ -158,14 +158,42 @@ export default function IBKRApp() {
   const [accountSel, setAccountSel] = useState<string>("all");
   // What the tabs render: one account, or all of them summed. Derived from the
   // per-account parse so switching is instant and never re-reads the XML.
+  // Names given to accounts in the app (stored server-side); they win over
+  // IBKR's alias, which the Flex query may not even include.
+  const [accountNames, setAccountNames] = useState<Record<string, string>>({});
+  const acctLabel = (a: { id: string; alias: string; name: string }) => accountNames[a.id] || a.alias || a.name || a.id;
   const data = useMemo<ParsedData | null>(() => {
     if (!multi) return null;
+    const named = (d: ParsedData): ParsedData =>
+      accountNames[d.account.id] ? { ...d, account: { ...d.account, alias: accountNames[d.account.id] } } : d;
     if (accountSel !== "all") {
       const one = multi.accounts.find((a) => a.account.id === accountSel);
-      if (one) return one;
+      if (one) return named(one);
     }
-    return multi.combined ?? multi.accounts[0];
-  }, [multi, accountSel]);
+    return multi.combined ?? named(multi.accounts[0]);
+  }, [multi, accountSel, accountNames]);
+
+  useEffect(() => {
+    fetch("/api/account-names", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((j: { names?: Record<string, string> }) => setAccountNames(j.names || {}))
+      .catch(() => { /* no database: IBKR's aliases only */ });
+  }, []);
+
+  const renameAccount = async (id: string, current: string) => {
+    const input = prompt("Name for this account (leave empty to use IBKR's):", current === id ? "" : current);
+    if (input == null) return;
+    const name = input.trim().slice(0, 40);
+    const prev = accountNames;
+    setAccountNames((n) => { const x = { ...n }; if (name) x[id] = name; else delete x[id]; return x; });
+    try {
+      const r = await fetch("/api/account-names", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ accountId: id, name: name || null }) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error || `HTTP ${r.status}`);
+    } catch (e) {
+      setAccountNames(prev);
+      alert(`Could not save the name: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
   const [fileName, setFileName] = useState("");
   const [tab, setTab] = useState<Tab>("overview");
   const [benchmarks, setBenchmarks] = useState<Benchmarks | null>(null);
@@ -466,12 +494,21 @@ export default function IBKRApp() {
             >
               {multi.combined && <option value="all">All accounts</option>}
               {multi.accounts.map((a) => (
-                <option key={a.account.id} value={a.account.id}>
-                  {a.account.alias ? `${a.account.alias} (${a.account.id})` : a.account.id}
-                </option>
+                <option key={a.account.id} value={a.account.id}>{acctLabel(a.account)}</option>
               ))}
             </select>
           )}
+          {multi && accountSel !== "all" && (() => {
+            const a = multi.accounts.find((x) => x.account.id === accountSel)?.account;
+            if (!a) return null;
+            return (
+              <button
+                onClick={() => renameAccount(a.id, acctLabel(a))}
+                title={`Rename ${a.id}`}
+                style={{ background: "none", border: "1px solid #e5e7eb", borderRadius: 7, padding: "3px 8px", cursor: "pointer", fontSize: 12, color: "#6b7280", fontFamily: "inherit" }}
+              >✎</button>
+            );
+          })()}
           {(() => {
             // How fresh the numbers are: the statement's last day, and when this
             // portfolio was last saved (the daily IBKR sync, or an upload).

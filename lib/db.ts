@@ -69,6 +69,13 @@ export function ensureSchema(): Promise<void> {
         fetched_at timestamptz NOT NULL DEFAULT now(),
         PRIMARY KEY (query_id, fd, td)
       )`;
+    // Names the user gives to accounts in the app; they win over IBKR's alias.
+    await q`
+      CREATE TABLE IF NOT EXISTS ibkr_account_names (
+        account_id text        PRIMARY KEY,
+        name       text        NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`;
     // The user's corrections to the automatic exposure classification (lib/exposure).
     await q`
       CREATE TABLE IF NOT EXISTS ibkr_exposure_overrides (
@@ -197,4 +204,24 @@ function toBuffer(v: unknown): Buffer {
   if (v instanceof Uint8Array) return Buffer.from(v);
   if (typeof v === "string" && v.startsWith("\\x")) return Buffer.from(v.slice(2), "hex");
   throw new Error("Unexpected bytea encoding from database");
+}
+
+export async function getAccountNames(): Promise<Record<string, string>> {
+  await ensureSchema();
+  const rows = (await sql().query(`SELECT account_id, name FROM ibkr_account_names`)) as { account_id: string; name: string }[];
+  return Object.fromEntries(rows.map((r) => [r.account_id, r.name]));
+}
+
+/** name null removes the custom name, falling back to IBKR's alias. */
+export async function setAccountName(accountId: string, name: string | null): Promise<void> {
+  await ensureSchema();
+  if (name == null) {
+    await sql().query(`DELETE FROM ibkr_account_names WHERE account_id = $1`, [accountId]);
+    return;
+  }
+  await sql().query(
+    `INSERT INTO ibkr_account_names (account_id, name) VALUES ($1, $2)
+     ON CONFLICT (account_id) DO UPDATE SET name = EXCLUDED.name, updated_at = now()`,
+    [accountId, name],
+  );
 }

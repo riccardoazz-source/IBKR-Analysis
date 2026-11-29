@@ -135,7 +135,11 @@ function parseStatements(all: Element[]): ParsedData {
 
   const account: AccountInfo = {
     id: first.getAttribute("accountId") || "",
-    alias: ai?.getAttribute("acctAlias") || "",
+    // The alias lives in Account Information; many other sections can carry it
+    // too (an "Account Alias" column), so fall back to the first one that does.
+    alias: ai?.getAttribute("acctAlias")
+      || all.map((s) => s.querySelector("[acctAlias]:not([acctAlias=''])")?.getAttribute("acctAlias")).find(Boolean)
+      || "",
     currency: ai?.getAttribute("currency") || "EUR",
     name: ai?.getAttribute("name") || "",
     fromDate: first.getAttribute("fromDate") || "",
