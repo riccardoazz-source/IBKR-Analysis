@@ -150,6 +150,41 @@ export function stitchStatements(responses: string[]): string {
 
 export const todayYmd = (d: Date = new Date()) => d.toISOString().slice(0, 10).replace(/-/g, "");
 
+const ymdToUtc = (y: string) => Date.UTC(+y.slice(0, 4), +y.slice(4, 6) - 1, +y.slice(6, 8));
+
+/**
+ * A window is safe to archive once its last day is at least `days` behind today:
+ * IBKR posts late adjustments (dividend accruals, corrections) for a few days
+ * after the fact, and an archived window is never fetched again.
+ */
+export function isSettled(td: string, today: string, days = 7): boolean {
+  return (ymdToUtc(today) - ymdToUtc(td)) / 86400000 >= days;
+}
+
+/**
+ * The top-level sections of a statement (direct children of each FlexStatement:
+ * ChangeInNAV, OpenPositions, Trades, …). IBKR emits a configured section even
+ * when it is empty, so comparing these tells whether an archived window predates
+ * a section later added to the query.
+ */
+export function sectionNames(xml: string): string[] {
+  const names = new Set<string>();
+  for (const m of xml.matchAll(/<FlexStatement\b[^>]*>([\s\S]*?)<\/FlexStatement>/g)) {
+    let depth = 0;
+    for (const t of m[1].matchAll(/<(\/?)([A-Za-z][\w]*)\b[^>]*?(\/?)>/g)) {
+      const [, closing, name, selfClosing] = t;
+      if (closing) { depth--; continue; }
+      if (depth === 0) names.add(name);
+      if (!selfClosing) depth++;
+    }
+  }
+  return [...names].sort();
+}
+
+/** Sections the live query produces that an archived window lacks. */
+export const missingSections = (current: string[], archived: string[]): string[] =>
+  current.filter((s) => !archived.includes(s));
+
 // The auto-refreshed row's file name carries the fetch time, which the UI shows
 // where an uploaded file's name would go — a "last refreshed" label for free.
 export function flexFileName(d: Date = new Date()): string {

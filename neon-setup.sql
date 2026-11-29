@@ -20,3 +20,15 @@ CREATE TABLE IF NOT EXISTS ibkr_portfolios (
 );
 
 CREATE INDEX IF NOT EXISTS ibkr_portfolios_name_idx ON ibkr_portfolios (name);
+
+-- Archive of closed yearly windows fetched from the Flex Web Service. IBKR only
+-- serves the four previous calendar years; a window kept here outlives that.
+CREATE TABLE IF NOT EXISTS ibkr_flex_windows (
+  query_id   text        NOT NULL,
+  fd         text        NOT NULL,                -- window start, yyyymmdd
+  td         text        NOT NULL,                -- window end, yyyymmdd
+  xml_gz     bytea       NOT NULL,                -- IBKR's response, gzipped
+  sections   text        NOT NULL DEFAULT '',     -- top-level sections, comma-separated
+  fetched_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (query_id, fd, td)
+);

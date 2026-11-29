@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { gzipSync } from "zlib";
+import { gzipSync, gunzipSync } from "zlib";
 import {
   FLEX_BASE, parseSendResponse, classifyStatement, flexFileName, planWindows, stitchStatements, todayYmd,
+  isSettled, sectionNames, missingSections,
 } from "@/lib/flex";
-import { dbConfigured, findPortfolioByName, listPortfolios, insertPortfolio, updatePortfolio } from "@/lib/db";
+import {
+  dbConfigured, findPortfolioByName, listPortfolios, insertPortfolio, updatePortfolio,
+  getArchivedWindows, archiveWindow, windowKey,
+} from "@/lib/db";
 import { metaFromXml } from "@/lib/upload";
 
 // Pulls the configured Flex Query from IBKR's Flex Web Service and stores the XML
@@ -15,10 +19,17 @@ import { metaFromXml } from "@/lib/upload";
 // start date (see resolveFrom) to today and stitched into one document. The
 // saved query's own Period setting is overridden and therefore irrelevant.
 //
+// Closed windows are archived in ibkr_flex_windows once settled and read from
+// there afterwards, never from IBKR again. IBKR only serves the four previous
+// calendar years, so without the archive the oldest year would silently fall off
+// the history. An archived window that lacks a section the live query now has
+// (one added to the query later) is fetched again while IBKR still has it.
+//
 //   GET  ?probe=1  → { configured }  (the app uses it to decide whether to show the button)
 //   GET            → cron path: needs "Authorization: Bearer <CRON_SECRET>", which
 //                    Vercel adds on its own when CRON_SECRET is set on the project
 //   POST           → the in-app button: same-origin only, with a cooldown
+//   ?rebuild=1     → ignore the archive and fetch every window from IBKR again
 //
 // Env (server-side only — never NEXT_PUBLIC_): IBKR_FLEX_TOKEN, IBKR_FLEX_QUERY_ID,
 // CRON_SECRET, DATABASE_URL; optional IBKR_FLEX_FROM (yyyymmdd), IBKR_FLEX_PORTFOLIO_NAME.
@@ -31,7 +42,11 @@ export const maxDuration = 300;
 const UA = "IBKR-Analysis/1.0 (Flex Web Service client)";
 const COOLDOWN_MS = 10 * 60 * 1000;
 const DEFAULT_NAME = "IBKR · auto";
-const MAX_WINDOWS = 10;
+// Live fetches per run, at ~15–25s each, kept well inside maxDuration. Archived
+// windows cost nothing, so only a first run over many years can come near this.
+const MAX_FETCHES = 8;
+// Days after a window's last day before it is archived (see isSettled).
+const SETTLE_DAYS = 7;
 // IBKR allows one request per second and ten per minute per token (error 1018).
 const MIN_GAP_MS = 6500;
 
@@ -134,26 +149,81 @@ async function refresh(req: NextRequest) {
     }
 
     const { from, source } = await resolveFrom();
-    const windows = planWindows(from, todayYmd());
-    if (windows.length > MAX_WINDOWS) {
-      throw new Error(`${windows.length} yearly windows from ${from} is more than this route will fetch in one run — set IBKR_FLEX_FROM closer to the account's opening date`);
-    }
+    const today = todayYmd();
+    const windows = planWindows(from, today);
 
     const token = process.env.IBKR_FLEX_TOKEN!;
     const queryId = process.env.IBKR_FLEX_QUERY_ID!;
-    const responses: string[] = [];
+    const rebuild = req.nextUrl.searchParams.get("rebuild") === "1";
+    const archive = rebuild ? new Map() : await getArchivedWindows(queryId);
+
+    const results: (string | null)[] = windows.map(() => null);
+    const fromArchive: string[] = [];
+    const archived: string[] = [];
     const skipped: string[] = [];
-    for (let i = 0; i < windows.length; i++) {
+    // Sections of the newest live window: the reference an archived window is
+    // compared against to spot a section added to the query since.
+    let reference: string[] | null = null;
+    let fetches = 0;
+
+    const live = async (w: { fd: string; td: string }) => {
+      if (fetches >= MAX_FETCHES) {
+        throw new Error(`More than ${MAX_FETCHES} windows to fetch in one run — run it again to continue; archived windows are kept`);
+      }
+      fetches++;
+      return fetchWindow(token, queryId, w);
+    };
+    const keep = async (w: { fd: string; td: string }, xml: string, sections: string[]) => {
+      await archiveWindow(queryId, w.fd, w.td, gzipSync(Buffer.from(xml, "utf8")), sections);
+      archived.push(w.fd);
+    };
+
+    // Newest first: the live current window sets the reference before any
+    // archived window is checked against it.
+    for (let i = windows.length - 1; i >= 0; i--) {
+      const w = windows[i];
+      const settled = isSettled(w.td, today, SETTLE_DAYS);
+      const hit = settled ? archive.get(windowKey(w.fd, w.td)) : undefined;
+
+      if (hit) {
+        const missing = reference ? missingSections(reference, hit.sections) : [];
+        if (!missing.length) {
+          results[i] = gunzipSync(hit.xmlGz).toString("utf8");
+          fromArchive.push(w.fd);
+          continue;
+        }
+        try {
+          const xml = await live(w);
+          results[i] = xml;
+          await keep(w, xml, sectionNames(xml));
+        } catch (e) {
+          // IBKR no longer has it (past its retention), or a transient failure.
+          // Keep the archived copy, and record the current sections so a window
+          // that can't be improved isn't retried on every run.
+          if (e instanceof Error && e.message.startsWith("More than")) throw e;
+          results[i] = gunzipSync(hit.xmlGz).toString("utf8");
+          fromArchive.push(w.fd);
+          await archiveWindow(queryId, w.fd, w.td, hit.xmlGz, reference ?? hit.sections);
+        }
+        continue;
+      }
+
       try {
-        responses.push(await fetchWindow(token, queryId, windows[i]));
+        const xml = await live(w);
+        results[i] = xml;
+        const sections = sectionNames(xml);
+        reference ??= sections;
+        if (settled) await keep(w, xml, sections);
       } catch (e) {
-        // 1003 "Statement is not available": nothing to report for that window,
-        // which is what a window before the account opened looks like.
-        if (e instanceof FlexError && e.code === "1003" && i < windows.length - 1) { skipped.push(windows[i].fd); continue; }
+        // 1003 "Statement is not available": nothing to report for that window —
+        // before the account opened, or a window that began today.
+        if (e instanceof FlexError && e.code === "1003") { skipped.push(w.fd); continue; }
         throw e;
       }
     }
 
+    const responses = results.filter((r): r is string => r != null);
+    if (!responses.length) throw new Error("IBKR returned no statements for the requested range");
     const xml = stitchStatements(responses);
     const meta = metaFromXml(xml, name, flexFileName());
     const xmlGz = gzipSync(Buffer.from(xml, "utf8"));
@@ -168,7 +238,8 @@ async function refresh(req: NextRequest) {
 
     return NextResponse.json({
       ok: true, portfolioId, via: who, fetchedAt: new Date().toISOString(),
-      from, fromSource: source, windows: windows.length, skippedWindows: skipped,
+      from, fromSource: source, windows: windows.length, liveFetches: fetches,
+      fromArchive, newlyArchived: archived, skippedWindows: skipped,
       accounts: meta.account_id, fromDate: meta.from_date, toDate: meta.to_date, navEnding: meta.nav_ending,
     });
   } catch (e) {

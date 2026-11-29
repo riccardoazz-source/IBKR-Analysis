@@ -57,9 +57,54 @@ export function ensureSchema(): Promise<void> {
         updated_at       timestamptz NOT NULL DEFAULT now()
       )`;
     await q`CREATE INDEX IF NOT EXISTS ibkr_portfolios_name_idx ON ibkr_portfolios (name)`;
+    // Archive of closed yearly windows from the Flex Web Service. IBKR only serves
+    // the four previous calendar years, so a window kept here outlives IBKR's copy.
+    await q`
+      CREATE TABLE IF NOT EXISTS ibkr_flex_windows (
+        query_id   text        NOT NULL,
+        fd         text        NOT NULL,
+        td         text        NOT NULL,
+        xml_gz     bytea       NOT NULL,
+        sections   text        NOT NULL DEFAULT '',
+        fetched_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (query_id, fd, td)
+      )`;
   })().catch((e) => { ready = null; throw e; });
   return ready;
 }
+
+export interface ArchivedWindow {
+  xmlGz: Buffer;
+  /** Top-level sections the window had when archived (see sectionNames in lib/flex). */
+  sections: string[];
+}
+
+const windowKey = (fd: string, td: string) => `${fd}-${td}`;
+
+export async function getArchivedWindows(queryId: string): Promise<Map<string, ArchivedWindow>> {
+  await ensureSchema();
+  const rows = (await sql().query(
+    `SELECT fd, td, xml_gz, sections FROM ibkr_flex_windows WHERE query_id = $1`,
+    [queryId],
+  )) as { fd: string; td: string; xml_gz: unknown; sections: string }[];
+  return new Map(rows.map((r) => [
+    windowKey(r.fd, r.td),
+    { xmlGz: toBuffer(r.xml_gz), sections: r.sections ? r.sections.split(",") : [] },
+  ]));
+}
+
+export async function archiveWindow(queryId: string, fd: string, td: string, xmlGz: Buffer, sections: string[]): Promise<void> {
+  await ensureSchema();
+  await sql().query(
+    `INSERT INTO ibkr_flex_windows (query_id, fd, td, xml_gz, sections)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (query_id, fd, td)
+     DO UPDATE SET xml_gz = EXCLUDED.xml_gz, sections = EXCLUDED.sections, fetched_at = now()`,
+    [queryId, fd, td, xmlGz, sections.join(",")],
+  );
+}
+
+export { windowKey };
 
 // numeric comes back as text from Postgres; cast once here rather than in every caller.
 const COLS = `id, name, file_name, account_id, account_alias, account_currency,
