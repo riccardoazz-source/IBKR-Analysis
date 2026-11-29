@@ -122,21 +122,24 @@ export default function CashTab({ data }: { data: ParsedData }) {
       </div>
 
       {marginTotal > 0 && (
-        <div className="card" style={{ border: "1px solid #fde68a" }}>
-          <div className="st">Margin Debt</div>
-          <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-            {perCcyMargin.length > 0 ? perCcyMargin.map((b, i) => (
-              <div key={i} style={{ padding: "10px 16px", background: "#fafafa", border: "1px solid #e5e7eb", borderRadius: 8, minWidth: 200 }}>
-                <div style={{ fontSize: 11, color: "#9ca3af", marginBottom: 4 }}>Debt in {b.currency}</div>
-                <div style={{ fontSize: 18, fontWeight: 700, color: "#d97706" }}>{fmtNum(b.endingCash, 2)} {sym(b.currency)}</div>
-                <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>= {fmtCcy(b.endingCash * b.fxRate, account.currency)} @ FX {fmtNum(b.fxRate, 4)}</div>
-              </div>
-            )) : (
-              <div style={{ padding: "10px 16px", background: "#fafafa", border: "1px solid #e5e7eb", borderRadius: 8 }}>
-                <div style={{ fontSize: 16, fontWeight: 700, color: "#d97706" }}>{fmtCcy(marginTotal, account.currency)}</div>
-              </div>
+        // One compact line per currency in debit: the amount, its value in the
+        // base currency and the rate — the same weight as the cards around it.
+        <div className="card" style={{ border: "1px solid #fde68a", background: "#fffdf5", padding: "10px 14px" }}>
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            <span className="st" style={{ marginBottom: 0 }}>⚠ Margin debt</span>
+            {perCcyMargin.length === 0 && (
+              <span style={{ fontSize: 15, fontWeight: 700, color: "#d97706" }}>{fmtCcy(-marginTotal, account.currency)}</span>
             )}
           </div>
+          {perCcyMargin.map((b) => (
+            <div key={b.currency} style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap", marginTop: 6 }}>
+              <span style={{ fontSize: 15, fontWeight: 700, color: "#d97706" }}>{fmtNum(b.endingCash, 2)} {sym(b.currency)}</span>
+              <span style={{ fontSize: 12, color: "#6b7280" }}>
+                = <strong style={{ color: "#374151" }}>{fmtCcy(b.endingCash * b.fxRate, account.currency)}</strong>
+                {b.currency !== account.currency && <span style={{ color: "#9ca3af" }}> @ {fmtNum(b.fxRate, 4)}</span>}
+              </span>
+            </div>
+          ))}
         </div>
       )}
 
