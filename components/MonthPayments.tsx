@@ -57,7 +57,7 @@ export default function MonthPayments({ rows, base, emptyText = "No payments rec
 }) {
   const tot = rows.reduce((s, r) => ({ gross: s.gross + r.gross, wht: s.wht + r.wht, net: s.net + r.net }), { gross: 0, wht: 0, net: 0 });
   return (
-    <div className="tbl-x"><table>
+    <div className="tbl-x"><table className="tbl-compact">
       <thead><tr>
         <th>Pay date</th><th>Symbol</th>
         <th style={{ textAlign: "right" }}>Per share</th>
@@ -73,8 +73,8 @@ export default function MonthPayments({ rows, base, emptyText = "No payments rec
             <td><strong>{r.symbol}</strong></td>
             <td style={{ textAlign: "right", color: "#6b7280" }}>{r.perShare != null ? `${fmtNum(r.perShare, 4)} ${r.ccy}` : "—"}</td>
             <td style={{ textAlign: "right", color: "#d97706" }}>
+              {r.ccy !== base && <span style={{ fontSize: 10.5, color: "#9ca3af", marginRight: 6 }}>{fmtNum(r.grossOrig, 2)} {r.ccy}</span>}
               {fmtCcy(r.gross, base)}
-              {r.ccy !== base && <div style={{ fontSize: 10, color: "#9ca3af" }}>{fmtNum(r.grossOrig, 2)} {r.ccy}</div>}
             </td>
             <td style={{ textAlign: "right", color: "#dc2626" }}>{r.wht ? fmtCcy(r.wht, base) : "—"}</td>
             <td style={{ textAlign: "right", color: "#16a34a", fontWeight: 700 }}>{fmtCcy(r.net, base)}</td>

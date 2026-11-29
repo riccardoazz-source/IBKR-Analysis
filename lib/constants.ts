@@ -43,6 +43,8 @@ tfoot td{padding:8px 10px;font-size:13px;font-variant-numeric:tabular-nums;borde
 .search-box{width:100%;padding:7px 12px;border:1px solid #e5e7eb;border-radius:7px;font-size:13px;outline:none;font-family:inherit;margin-bottom:12px;}
 .search-box:focus{border-color:#2563eb;}
 .tbl-x{overflow-x:auto;-webkit-overflow-scrolling:touch;}
+.tbl-compact thead th{padding:5px 8px;}
+.tbl-compact tbody td,.tbl-compact tfoot td{padding:4px 8px;font-size:12.5px;}
 .g3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
 .g4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
