@@ -113,7 +113,14 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
   const toggleMonth = (k: string) => setOpenMonth((cur) => (cur === k ? null : k));
   useEffect(() => { if (openMonth) scrollToId(`div-month-${openMonth}`); }, [openMonth]);
 
-  const posMap = positions.reduce<Record<string, typeof positions[0]>>((m, p) => { m[p.symbol] = p; return m; }, {});
+  // One entry per symbol, summed across accounts (same security, same currency).
+  const posMap = positions.reduce<Record<string, typeof positions[0]>>((m, p) => {
+    const prev = m[p.symbol];
+    m[p.symbol] = prev && prev.currency === p.currency
+      ? { ...prev, position: prev.position + p.position, positionValue: prev.positionValue + p.positionValue, costBasis: prev.costBasis + p.costBasis, costBasisBase: prev.costBasisBase + p.costBasisBase, unrealizedPnlBase: prev.unrealizedPnlBase + p.unrealizedPnlBase }
+      : p;
+    return m;
+  }, {});
   const totalGrossEUR = dividends.reduce((s, d) => s + d.amount * d.fxRate, 0);
   const totalWHEUR = withholding.reduce((s, d) => s + d.amount * d.fxRate, 0);
 

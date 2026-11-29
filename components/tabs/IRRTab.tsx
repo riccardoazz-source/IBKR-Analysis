@@ -169,36 +169,45 @@ export default function IRRTab({ data, portIrr, irrNote }: Props) {
   const [expandedClosed, setExpandedClosed] = useState<string | null>(null);
 
   const totalPosV = positions.reduce((s, p) => s + p.positionValue * p.fxRate, 0);
-  const costTotal = positions.reduce((s, p) => s + p.costBasis * p.fxRate, 0);
+  // Costs at the FX rates the positions were bought at (lib/costbase), so EUR
+  // P&L on a USD holding includes the currency move since purchase.
+  const costTotal = positions.reduce((s, p) => s + p.costBasisBase, 0);
   // Denominator for the portfolio-level percentages: summing signed cost lets a
   // short cancel a long and can even drive the total negative, flipping the sign of
   // the return it reports.
-  const costTotalAbs = positions.reduce((s, p) => s + Math.abs(p.costBasis * p.fxRate), 0);
-  const pnlTotal = positions.reduce((s, p) => s + p.unrealizedPnl * p.fxRate, 0);
+  const costTotalAbs = positions.reduce((s, p) => s + Math.abs(p.costBasisBase), 0);
+  const pnlTotal = positions.reduce((s, p) => s + p.unrealizedPnlBase, 0);
   const totalDivs = dividends.reduce((s, d) => s + d.amount * d.fxRate, 0);
   const startV = (nav.startingValue || 0) + (nav.assetTransfers || 0);
   const totalInvested = startV + deposits.reduce((s, d) => s + d.amount * d.fxRate, 0) + transfers.reduce((s, t) => s + t.amount * t.fxRate, 0);
   const simpleReturn = totalInvested > 0 ? (nav.endingValue - totalInvested) / totalInvested : null;
 
-  const divsBySymbol = useMemo(() => dividends.reduce<Record<string, number>>((m, d) => {
-    if (d.symbol) m[d.symbol] = (m[d.symbol] || 0) + d.amount * d.fxRate;
+  // Per account and symbol: the same security held in two accounts is two rows,
+  // and each must get only its own account's dividends.
+  const posKey = (x: { accountId: string; symbol: string }) => `${x.accountId}|${x.symbol}`;
+  const divsByPos = useMemo(() => dividends.reduce<Record<string, number>>((m, d) => {
+    if (d.symbol) m[posKey(d)] = (m[posKey(d)] || 0) + d.amount * d.fxRate;
     return m;
   }, {}), [dividends]);
+  const navTotal = nav.endingValue || 0;
 
   const posRows = useMemo(() => positions.map((p) => {
-    const cE = p.costBasis * p.fxRate;
+    const cE = p.costBasisBase;
     const vE = p.positionValue * p.fxRate;
-    const pnlE = p.unrealizedPnl * p.fxRate;
+    const pnlE = p.unrealizedPnlBase;
+    // Share of the NAV in view — IBKR's percentOfNAV is per account, which reads
+    // 100% for a lone position once the accounts are combined.
+    const pctNav = navTotal > 0 ? (vE / navTotal) * 100 : null;
     // Capital employed is the magnitude of the cost basis: a short's is negative,
     // and dividing by it would flip the sign of every return it reports.
     const baseE = Math.abs(cE);
     const pnlPct = baseE > 0 ? pnlE / baseE : null;
-    const dE = divsBySymbol[p.symbol] || 0;
+    const dE = divsByPos[posKey(p)] || 0;
     const gainE = pnlE + dE;
     const totRetPct = baseE > 0 ? gainE / baseE : null;
-    const pIrr = posXirr(p, trades, dividends, from, to);
-    return { ...p, cE, vE, pnlE, pnlPct, dE, gainE, totRetPct, pIrr };
-  }), [positions, trades, dividends, from, to, divsBySymbol]);
+    const pIrr = posXirr(p, trades.filter((t) => t.accountId === p.accountId), dividends.filter((d) => d.accountId === p.accountId), from, to);
+    return { ...p, cE, vE, pnlE, pnlPct, pctNav, dE, gainE, totRetPct, pIrr };
+  }), [positions, trades, dividends, from, to, divsByPos, navTotal]);
 
   const closedRows = useMemo(() => {
     const openSymbols = new Set(positions.map(p => p.symbol));
@@ -261,9 +270,9 @@ export default function IRRTab({ data, portIrr, irrNote }: Props) {
   const openPosXirr = useMemo(() => {
     const flows: { date: Date; amount: number }[] = [];
     posRows.forEach(p => {
-      const symT = trades.filter(t => t.symbol === p.symbol);
+      const symT = trades.filter(t => t.symbol === p.symbol && t.accountId === p.accountId);
       if (symT.length === 0) {
-        if (Math.abs(p.costBasis) > 0.005) flows.push({ date: from, amount: -p.costBasis * p.fxRate });
+        if (Math.abs(p.costBasis) > 0.005) flows.push({ date: from, amount: -p.costBasisBase });
       } else {
         let netBought = 0;
         symT.forEach(t => { netBought += t.quantity || 0; });
@@ -271,10 +280,10 @@ export default function IRRTab({ data, portIrr, irrNote }: Props) {
         // Gated on magnitude so shorts, whose position and costBasis are both
         // negative, contribute their opening flow instead of being skipped.
         if (Math.abs(atStart) > 0.001 && Math.abs(p.position) > 1e-9 && Math.abs(p.costBasis) > 0.005)
-          flows.push({ date: from, amount: -(atStart / p.position) * p.costBasis * p.fxRate });
+          flows.push({ date: from, amount: -(atStart / p.position) * p.costBasisBase });
         symT.forEach(t => { if (t.date) flows.push({ date: t.date, amount: (t.proceeds + t.commission) * t.fxRate }); });
       }
-      dividends.filter(d => d.symbol === p.symbol && d.date).forEach(d => {
+      dividends.filter(d => d.symbol === p.symbol && d.accountId === p.accountId && d.date).forEach(d => {
         flows.push({ date: d.date!, amount: d.amount * d.fxRate });
       });
       flows.push({ date: to, amount: p.positionValue * p.fxRate });
@@ -337,7 +346,7 @@ export default function IRRTab({ data, portIrr, irrNote }: Props) {
                 <SH k="vE" label={`Value (${account.currency})`} />
                 <SH k="pnlE" label={`P&L (${account.currency})`} />
                 <SH k="pnlPct" label="P&L %" />
-                <SH k="pctOfNAV" label="% NAV" />
+                <SH k="pctNav" label="% NAV" />
                 <SH k="dE" label={`Div. (${account.currency})`} />
                 <SH k="gainE" label={`Total Gain (${account.currency})`} />
                 <SH k="totRetPct" label="Total Return" />
@@ -368,7 +377,7 @@ export default function IRRTab({ data, portIrr, irrNote }: Props) {
                         ? <span className={p.pnlPct >= 0 ? "pos" : "neg"} style={{ fontWeight: 600 }}>{fmtPct(p.pnlPct)}</span>
                         : <span className="muted">—</span>}
                     </td>
-                    <td style={{ textAlign: "right", color: "#6b7280" }}>{fmtNum(p.pctOfNAV, 1)}%</td>
+                    <td style={{ textAlign: "right", color: "#6b7280" }}>{p.pctNav != null ? `${fmtNum(p.pctNav, 1)}%` : "—"}</td>
                     <td style={{ textAlign: "right" }} className={p.dE > 0 ? "pos" : "muted"}>{p.dE ? fmtCcy(p.dE, account.currency) : "—"}</td>
                     <td style={{ textAlign: "right", fontWeight: 700 }} className={p.gainE >= 0 ? "pos" : "neg"}>{fmtCcy(p.gainE, account.currency)}</td>
                     <td style={{ textAlign: "right" }}>

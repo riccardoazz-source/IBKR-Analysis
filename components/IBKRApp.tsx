@@ -466,7 +466,7 @@ export default function IBKRApp() {
   );
 
   /* ── Main dashboard ── */
-  const pnlTotal = data.positions.reduce((s, p) => s + p.unrealizedPnl * p.fxRate, 0);
+  const pnlTotal = data.positions.reduce((s, p) => s + p.unrealizedPnlBase, 0);
   const activePortfolioName = portfolios.find((p) => p.id === activePortfolioId)?.name || data.account.alias || data.account.name || data.account.id;
 
   return (

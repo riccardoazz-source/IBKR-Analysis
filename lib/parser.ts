@@ -1,3 +1,4 @@
+import { acquisitionFx } from "./costbase";
 import type { ParsedData, Position, CashTxn, Trade, Transfer, DailyNavPoint, NAVSummary, AccountInfo, CashByCcy, DividendAccrual } from "./types";
 
 export function parseIBDate(s: string | null | undefined): Date | null {
@@ -248,6 +249,11 @@ function parseStatements(all: Element[]): ParsedData {
     unrealizedPnl: parseFloat(el.getAttribute("fifoPnlUnrealized") || "0"),
     pctOfNAV: parseFloat(el.getAttribute("percentOfNAV") || "0"),
     reportDate: el.getAttribute("reportDate") || "",
+    accountId: account.id,
+    // filled in once the trades are parsed (below)
+    costBasisBase: 0,
+    unrealizedPnlBase: 0,
+    costFxSource: "current" as Position["costFxSource"],
   })).filter((p) => p.position !== 0);
 
   // Cash per currency. The Cash Report carries no FX rate of its own (reading a
@@ -280,6 +286,7 @@ function parseStatements(all: Element[]): ParsedData {
       fxRate: parseFloat(el.getAttribute("fxRateToBase") || "1"),
       type: el.getAttribute("type") || "",
       transactionID: el.getAttribute("transactionID") || "",
+      accountId: account.id,
     }))
   );
 
@@ -339,9 +346,21 @@ function parseStatements(all: Element[]): ParsedData {
           "0"
         ),
         transactionID: el.getAttribute("transactionID") || "",
+        accountId: account.id,
       }))
     )
     .filter((t) => t.symbol);
+
+  // Each position's cost in the base currency at the rates it was bought at.
+  positions.forEach((p) => {
+    const own = trades
+      .filter((t) => t.symbol === p.symbol && t.currency === p.currency)
+      .map((t) => ({ t: t.date ? +t.date : 0, quantity: t.quantity, tradePrice: t.tradePrice, fxRate: t.fxRate }));
+    const { fx, source } = acquisitionFx(own, p.position, p.fxRate);
+    p.costBasisBase = p.costBasis * fx;
+    p.unrealizedPnlBase = p.positionValue * p.fxRate - p.costBasisBase;
+    p.costFxSource = source;
+  });
 
   // Dividend accruals give each dividend's ex-date and pay date, which the cash
   // transaction alone doesn't. Optional sections: empty when the query lacks them.

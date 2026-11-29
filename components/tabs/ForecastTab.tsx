@@ -123,7 +123,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
       const h = m.get(p.symbol) ?? { symbol: p.symbol, isin: p.isin, currency: p.currency, shares: 0, valueBase: 0, costBase: 0 };
       h.shares += p.position;
       h.valueBase += p.positionValue * p.fxRate;
-      h.costBase += p.costBasis * p.fxRate;
+      h.costBase += p.costBasisBase;
       m.set(p.symbol, h);
     });
     return [...m.values()].filter((h) => h.shares !== 0);

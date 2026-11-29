@@ -83,8 +83,8 @@ export default function OverviewTab({ data }: { data: ParsedData; benchmarks?: B
             </thead>
             <tbody>
               {[...positions].sort((a, b) => Math.abs(b.positionValue * b.fxRate) - Math.abs(a.positionValue * a.fxRate)).map((p, i) => {
-                const base = Math.abs(p.costBasis);
-                const pp = base > 0 ? p.unrealizedPnl / base : null;
+                const base = Math.abs(p.costBasisBase);
+                const pp = base > 0 ? p.unrealizedPnlBase / base : null;
                 return (
                   <tr key={p.symbol + i}>
                     <td>
@@ -94,7 +94,7 @@ export default function OverviewTab({ data }: { data: ParsedData; benchmarks?: B
                     <td style={{ fontSize: 11 }}><span className="pill pill-b">{p.subCategory || p.assetClass || "—"}</span></td>
                     <td style={{ textAlign: "right" }}>{fmtNum(p.position, 2)}</td>
                     <td style={{ textAlign: "right", fontWeight: 700 }}>{fmtCcy(p.positionValue * p.fxRate, account.currency)}</td>
-                    <td style={{ textAlign: "right" }} className={p.unrealizedPnl >= 0 ? "pos" : "neg"}>{fmtCcy(p.unrealizedPnl * p.fxRate, account.currency)}</td>
+                    <td style={{ textAlign: "right" }} className={p.unrealizedPnlBase >= 0 ? "pos" : "neg"}>{fmtCcy(p.unrealizedPnlBase, account.currency)}</td>
                     <td style={{ textAlign: "right" }} className={pp != null && pp >= 0 ? "pos" : "neg"}>{fmtPct(pp)}</td>
                     <td style={{ textAlign: "right", color: "#9ca3af" }}>{fmtNum(Math.abs(p.positionValue * p.fxRate) / total * 100, 2)}%</td>
                   </tr>

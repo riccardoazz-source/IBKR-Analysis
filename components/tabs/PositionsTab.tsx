@@ -23,13 +23,13 @@ export default function PositionsTab({ data }: { data: ParsedData }) {
     </th>
   );
 
-  const totCost = positions.reduce((s, p) => s + p.costBasis * p.fxRate, 0);
+  const totCost = positions.reduce((s, p) => s + p.costBasisBase, 0);
   const totVal = positions.reduce((s, p) => s + p.positionValue * p.fxRate, 0);
-  const totPnl = positions.reduce((s, p) => s + p.unrealizedPnl * p.fxRate, 0);
+  const totPnl = positions.reduce((s, p) => s + p.unrealizedPnlBase, 0);
   // Net totals let a short cancel out a long of the same size, which reads as an
   // empty book. Gross exposure is what the account is actually carrying, so show it
   // alongside as soon as there is anything short.
-  const totCostAbs = positions.reduce((s, p) => s + Math.abs(p.costBasis * p.fxRate), 0);
+  const totCostAbs = positions.reduce((s, p) => s + Math.abs(p.costBasisBase), 0);
   const grossExposure = positions.reduce((s, p) => s + Math.abs(p.positionValue * p.fxRate), 0);
   const shortExposure = positions.reduce((s, p) => s + Math.max(0, -(p.positionValue * p.fxRate)), 0);
   const hasShorts = shortExposure > 0.005;

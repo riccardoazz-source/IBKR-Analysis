@@ -126,7 +126,7 @@ export function modDietz(
 }
 
 export function posXirr(
-  p: { symbol: string; position: number; costBasis: number; positionValue: number; fxRate: number },
+  p: { symbol: string; position: number; costBasis: number; positionValue: number; fxRate: number; costBasisBase?: number },
   allTrades: { symbol: string; date: Date | null; quantity: number; proceeds: number; commission: number; fxRate: number }[],
   allDivs: { symbol: string; date: Date | null; amount: number; fxRate: number }[],
   from: Date,
@@ -134,19 +134,21 @@ export function posXirr(
 ): number | null {
   const flows: CashFlow[] = [];
   const symT = allTrades.filter((t) => t.symbol === p.symbol);
+  // cost in the base currency at the rates it was bought at, when known
+  const costBase = p.costBasisBase ?? p.costBasis * p.fxRate;
 
   // A short carries a negative position and a negative costBasis (cash received on
   // opening), so these flows are gated on magnitude and keep whatever sign the data
   // gives them: the opening flow comes out positive for a short, negative for a long.
   if (symT.length === 0) {
-    if (Math.abs(p.costBasis) > 0.005) flows.push({ date: from, amount: -p.costBasis * p.fxRate });
+    if (Math.abs(p.costBasis) > 0.005) flows.push({ date: from, amount: -costBase });
     else return null;
   } else {
     let netBought = 0;
     symT.forEach((t) => { netBought += t.quantity || 0; });
     const atStart = p.position - netBought;
     if (Math.abs(atStart) > 0.001 && Math.abs(p.position) > 1e-9 && Math.abs(p.costBasis) > 0.005) {
-      flows.push({ date: from, amount: -(atStart / p.position) * p.costBasis * p.fxRate });
+      flows.push({ date: from, amount: -(atStart / p.position) * costBase });
     }
     symT.forEach((t) => {
       if (t.date) flows.push({ date: t.date, amount: (t.proceeds + t.commission) * t.fxRate });

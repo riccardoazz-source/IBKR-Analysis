@@ -22,7 +22,9 @@ export default function CashTab({ data }: { data: ParsedData }) {
   // and commissions are shown as a memo rather than subtracted a second time.
   const commissions = nav.commissions || 0; // negative
   const realizedPnL = trades.reduce((s, t) => s + t.fifoPnlRealized * t.fxRate, 0);
-  const unrealizedPnL = positions.reduce((s, p) => s + p.unrealizedPnl * p.fxRate, 0);
+  // At the FX rates positions were bought at, so the currency move since purchase
+  // is part of the P&L rather than left unexplained in the reconciliation.
+  const unrealizedPnL = positions.reduce((s, p) => s + p.unrealizedPnlBase, 0);
   // Gross, not net: a short consumes margin like a long, so netting the two would
   // report a leveraged book as unlevered.
   const grossExposure = positions.reduce((s, p) => s + Math.abs(p.positionValue * p.fxRate), 0);

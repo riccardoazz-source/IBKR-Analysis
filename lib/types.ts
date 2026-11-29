@@ -14,6 +14,12 @@ export interface Position {
   unrealizedPnl: number;
   pctOfNAV: number;
   reportDate: string;
+  accountId: string;
+  /** cost in the base currency at the FX rates it was bought at (lib/costbase) */
+  costBasisBase: number;
+  /** value at today's rate minus costBasisBase: includes the currency effect */
+  unrealizedPnlBase: number;
+  costFxSource: "trades" | "partial" | "current";
 }
 
 export interface CashTxn {
@@ -26,6 +32,7 @@ export interface CashTxn {
   fxRate: number;
   type: string;
   transactionID: string;
+  accountId: string;
 }
 
 export interface Trade {
@@ -43,6 +50,7 @@ export interface Trade {
   fxRate: number;
   commission: number;
   transactionID: string;
+  accountId: string;
 }
 
 export interface Transfer {
