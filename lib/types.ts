@@ -131,4 +131,5 @@ export interface StoredPortfolio {
   to_date: string | null;
   nav_ending: number | null;
   created_at: string;
+  updated_at: string;
 }

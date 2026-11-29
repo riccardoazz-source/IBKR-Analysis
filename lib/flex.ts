@@ -150,13 +150,8 @@ export function stitchStatements(responses: string[]): string {
 
 export const todayYmd = (d: Date = new Date()) => d.toISOString().slice(0, 10).replace(/-/g, "");
 
-// The stored row has no "updated_at", so the fetch time rides in file_name. It
-// doubles as the "last refreshed" label in the UI and drives the cooldown.
+// The auto-refreshed row's file name carries the fetch time, which the UI shows
+// where an uploaded file's name would go — a "last refreshed" label for free.
 export function flexFileName(d: Date = new Date()): string {
   return `flex_${d.toISOString().slice(0, 19).replace(/:/g, "-")}Z.xml`;
-}
-
-export function flexFileTime(name: string | null | undefined): Date | null {
-  const m = (name || "").match(/^flex_(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})Z\.xml$/);
-  return m ? new Date(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`) : null;
 }

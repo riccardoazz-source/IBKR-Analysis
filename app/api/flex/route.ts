@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { gzipSync } from "zlib";
 import {
-  FLEX_BASE, parseSendResponse, classifyStatement, extractMeta, flexFileName, flexFileTime,
-  planWindows, stitchStatements, todayYmd,
+  FLEX_BASE, parseSendResponse, classifyStatement, flexFileName, planWindows, stitchStatements, todayYmd,
 } from "@/lib/flex";
+import { dbConfigured, findPortfolioByName, listPortfolios, insertPortfolio, updatePortfolio } from "@/lib/db";
+import { metaFromXml } from "@/lib/upload";
 
 // Pulls the configured Flex Query from IBKR's Flex Web Service and stores the XML
 // in the same ibkr_portfolios row the app already reads, so a refresh is exactly
@@ -20,8 +21,7 @@ import {
 //   POST           → the in-app button: same-origin only, with a cooldown
 //
 // Env (server-side only — never NEXT_PUBLIC_): IBKR_FLEX_TOKEN, IBKR_FLEX_QUERY_ID,
-// CRON_SECRET; optional IBKR_FLEX_FROM (yyyymmdd), IBKR_FLEX_PORTFOLIO_NAME,
-// SUPABASE_SERVICE_ROLE_KEY.
+// CRON_SECRET, DATABASE_URL; optional IBKR_FLEX_FROM (yyyymmdd), IBKR_FLEX_PORTFOLIO_NAME.
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,9 +38,8 @@ const MIN_GAP_MS = 6500;
 const configured = () => !!(process.env.IBKR_FLEX_TOKEN && process.env.IBKR_FLEX_QUERY_ID);
 
 // Cron carries the secret. The browser button can't hold one, so it gets a weaker
-// same-origin check plus the cooldown: the goal is to keep strangers from burning
-// the IBKR rate limit with the token, not to guard the data — the Supabase policy
-// this app ships with is already open.
+// same-origin check plus the cooldown: enough to keep strangers from burning the
+// IBKR rate limit with the token.
 function authorized(req: NextRequest): "cron" | "app" | null {
   const secret = process.env.CRON_SECRET;
   const auth = req.headers.get("authorization");
@@ -88,30 +87,21 @@ async function fetchWindow(token: string, queryId: string, w: { fd: string; td: 
   throw new Error(`IBKR had not finished generating ${w.fd}–${w.td} after ~50s — try again in a minute`);
 }
 
-function supabaseServer() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  return url && key ? createClient(url, key) : null;
-}
-
-type DB = NonNullable<ReturnType<typeof supabaseServer>>;
-
 // Where the history starts. Explicit setting first; otherwise the earliest start
 // of any portfolio already saved (the user's own full export, or this row from an
 // earlier run); otherwise as far back as IBKR keeps data — the four previous
-// calendar years. Windows before the account existed come back empty or as
-// "statement not available" and are skipped.
-async function resolveFrom(db: DB): Promise<{ from: string; source: string }> {
+// calendar years. Windows before the account existed come back as "statement
+// not available" and are skipped.
+async function resolveFrom(): Promise<{ from: string; source: string }> {
   const env = process.env.IBKR_FLEX_FROM;
   if (env && /^\d{8}$/.test(env)) return { from: env, source: "IBKR_FLEX_FROM" };
-  const { data } = await db.from("ibkr_portfolios").select("from_date");
-  const dates = (data ?? []).map((r) => String((r as { from_date: string | null }).from_date || "")).filter((d) => /^\d{8}$/.test(d)).sort();
+  const dates = (await listPortfolios()).map((r) => r.from_date || "").filter((d) => /^\d{8}$/.test(d)).sort();
   if (dates[0]) return { from: dates[0], source: "earliest saved portfolio" };
   return { from: `${new Date().getUTCFullYear() - 4}0101`, source: "IBKR retention (4 years)" };
 }
 
 export async function GET(req: NextRequest) {
-  if (req.nextUrl.searchParams.get("probe")) return NextResponse.json({ configured: configured() });
+  if (req.nextUrl.searchParams.get("probe")) return NextResponse.json({ configured: configured() && dbConfigured() });
   return refresh(req);
 }
 
@@ -125,30 +115,25 @@ async function refresh(req: NextRequest) {
   if (!configured()) {
     return NextResponse.json({ error: "IBKR_FLEX_TOKEN and IBKR_FLEX_QUERY_ID are not set on the server" }, { status: 500 });
   }
-  const db = supabaseServer();
-  if (!db) return NextResponse.json({ error: "Supabase is not configured on the server" }, { status: 500 });
+  if (!dbConfigured()) return NextResponse.json({ error: "DATABASE_URL is not set on the server" }, { status: 500 });
 
   const name = process.env.IBKR_FLEX_PORTFOLIO_NAME || DEFAULT_NAME;
   const force = req.nextUrl.searchParams.get("force") === "1";
 
-  const { data: rows, error: findErr } = await db
-    .from("ibkr_portfolios").select("id,file_name").eq("name", name).order("created_at", { ascending: false }).limit(1);
-  if (findErr) return NextResponse.json({ error: findErr.message }, { status: 500 });
-  const existing = rows?.[0] as { id: string; file_name: string } | undefined;
-
-  if (existing && who === "app" && !force) {
-    const last = flexFileTime(existing.file_name);
-    const age = last ? Date.now() - +last : Infinity;
-    if (age < COOLDOWN_MS) {
-      return NextResponse.json(
-        { error: `Already refreshed ${Math.max(1, Math.round(age / 60000))} min ago — IBKR limits how often a query can run`, portfolioId: existing.id },
-        { status: 429 },
-      );
-    }
-  }
-
   try {
-    const { from, source } = await resolveFrom(db);
+    const existing = await findPortfolioByName(name);
+
+    if (existing && who === "app" && !force) {
+      const age = Date.now() - Date.parse(existing.updated_at);
+      if (isFinite(age) && age < COOLDOWN_MS) {
+        return NextResponse.json(
+          { error: `Already refreshed ${Math.max(1, Math.round(age / 60000))} min ago — IBKR limits how often a query can run`, portfolioId: existing.id },
+          { status: 429 },
+        );
+      }
+    }
+
+    const { from, source } = await resolveFrom();
     const windows = planWindows(from, todayYmd());
     if (windows.length > MAX_WINDOWS) {
       throw new Error(`${windows.length} yearly windows from ${from} is more than this route will fetch in one run — set IBKR_FLEX_FROM closer to the account's opening date`);
@@ -170,36 +155,21 @@ async function refresh(req: NextRequest) {
     }
 
     const xml = stitchStatements(responses);
-    const meta = extractMeta(xml);
-    if (!meta.accountIds.length) throw new Error("IBKR returned no statements for the requested range");
-
-    const row = {
-      name,
-      file_name: flexFileName(),
-      xml_data: xml,
-      account_id: meta.accountIds.join(" + "),
-      account_alias: meta.alias,
-      account_currency: meta.currency,
-      from_date: meta.fromDate,
-      to_date: meta.toDate,
-      nav_ending: meta.navEnding,
-    };
+    const meta = metaFromXml(xml, name, flexFileName());
+    const xmlGz = gzipSync(Buffer.from(xml, "utf8"));
 
     let portfolioId: string;
     if (existing) {
-      const { error } = await db.from("ibkr_portfolios").update(row).eq("id", existing.id);
-      if (error) throw new Error(error.message);
+      await updatePortfolio(existing.id, meta, xmlGz);
       portfolioId = existing.id;
     } else {
-      const { data, error } = await db.from("ibkr_portfolios").insert(row).select("id").single();
-      if (error) throw new Error(error.message);
-      portfolioId = (data as { id: string }).id;
+      portfolioId = await insertPortfolio(meta, xmlGz);
     }
 
     return NextResponse.json({
       ok: true, portfolioId, via: who, fetchedAt: new Date().toISOString(),
       from, fromSource: source, windows: windows.length, skippedWindows: skipped,
-      accounts: meta.accountIds, fromDate: meta.fromDate, toDate: meta.toDate, navEnding: meta.navEnding,
+      accounts: meta.account_id, fromDate: meta.from_date, toDate: meta.to_date, navEnding: meta.nav_ending,
     });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });

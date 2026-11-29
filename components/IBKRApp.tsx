@@ -4,7 +4,7 @@ import { CSS } from "@/lib/constants";
 import { fmtCcy } from "@/lib/formatters";
 import { xirr } from "@/lib/math";
 import { parseFlexXMLMulti, parseIBDate, type MultiAccountData } from "@/lib/parser";
-import { supabase } from "@/lib/supabase";
+import { portfolioApi } from "@/lib/portfolio-client";
 import OverviewTab from "@/components/tabs/OverviewTab";
 import IRRTab from "@/components/tabs/IRRTab";
 import CashTab from "@/components/tabs/CashTab";
@@ -21,20 +21,6 @@ const TAB_LABELS: Record<Tab, string> = {
 };
 
 /* ─── helpers ─── */
-function portfolioPayload(xml: string, fn: string, parsed: ParsedData, name: string) {
-  return {
-    name,
-    file_name: fn,
-    xml_data: xml,
-    account_id: parsed.account.id,
-    account_alias: parsed.account.alias,
-    account_currency: parsed.account.currency,
-    from_date: parsed.account.fromDate,
-    to_date: parsed.account.toDate,
-    nav_ending: parsed.nav.endingValue,
-  };
-}
-
 // Default view for a freshly loaded file: the sum when there is one, else the only account.
 const defaultAccountSel = (m: MultiAccountData) => (m.combined ? "all" : m.accounts[0].account.id);
 
@@ -191,43 +177,36 @@ export default function IBKRApp() {
   const [pendingXml, setPendingXml] = useState<{ xml: string; fileName: string; parsed: ParsedData } | null>(null);
 
   const uploadRef = useRef<HTMLInputElement>(null);
-  const sbOk = !!supabase;
+  // false once the server reports it has no DATABASE_URL
+  const [dbOk, setDbOk] = useState(true);
 
-  /* ── Supabase ops ── */
+  /* ── Portfolio API (server-side Neon) ── */
   const loadPortfolios = useCallback(async () => {
-    if (!supabase) return;
     try {
-      const { data: rows, error } = await supabase
-        .from("ibkr_portfolios")
-        .select("id,name,file_name,account_id,account_alias,account_currency,from_date,to_date,nav_ending,created_at")
-        .order("created_at", { ascending: false });
-      if (!error && rows) setPortfolios(rows as StoredPortfolio[]);
-    } catch { /* network error */ }
+      const { configured, rows } = await portfolioApi.list();
+      setDbOk(configured);
+      setPortfolios(rows);
+    } catch { /* network error: keep whatever we had */ }
   }, []);
 
   const loadPortfolioById = useCallback(async (id: string) => {
-    if (!supabase) return;
     try {
-      const { data: row, error } = await supabase
-        .from("ibkr_portfolios").select("xml_data,file_name").eq("id", id).single();
-      if (error || !row) return;
-      const m = parseFlexXMLMulti(row.xml_data as string);
+      const got = await portfolioApi.get(id);
+      if (!got) return;
+      const m = parseFlexXMLMulti(got.xml);
       setMulti(m); setAccountSel(defaultAccountSel(m));
-      setFileName(row.file_name as string);
+      setFileName(got.fileName);
       setBenchmarks(null);
       setActivePortfolioId(id);
       setTab("overview");
     } catch (e) { console.error(e); }
   }, []);
 
-  const saveNewPortfolio = async (xml: string, fn: string, parsed: ParsedData, name: string) => {
-    if (!supabase) { setSaveError("Supabase not configured. See instructions below."); return; }
+  const saveNewPortfolio = async (xml: string, fn: string, name: string) => {
+    if (!dbOk) { setSaveError("Database not configured — set DATABASE_URL on the server."); return; }
     setSaving(true); setSaveError("");
     try {
-      const { data: row, error } = await supabase
-        .from("ibkr_portfolios").insert(portfolioPayload(xml, fn, parsed, name)).select("id").single();
-      if (error) throw new Error(error.message);
-      const newId = (row as { id: string }).id;
+      const newId = await portfolioApi.create(name, fn, xml);
       setActivePortfolioId(newId);
       localStorage.setItem("ibkr_last_portfolio", newId);
       await loadPortfolios();
@@ -236,23 +215,12 @@ export default function IBKRApp() {
     setSaving(false);
   };
 
-  const updatePortfolio = async (id: string, xml: string, fn: string, parsed: ParsedData) => {
-    if (!supabase) { setSaveError("Supabase not configured."); return; }
+  const updatePortfolio = async (id: string, xml: string, fn: string) => {
+    if (!dbOk) { setSaveError("Database not configured — set DATABASE_URL on the server."); return; }
     setSaving(true); setSaveError("");
     try {
-      // Keep the existing name, update everything else
-      const existing = portfolios.find((p) => p.id === id);
-      const { error } = await supabase.from("ibkr_portfolios").update({
-        file_name: fn,
-        xml_data: xml,
-        account_id: parsed.account.id,
-        account_alias: parsed.account.alias,
-        account_currency: parsed.account.currency,
-        from_date: parsed.account.fromDate,
-        to_date: parsed.account.toDate,
-        nav_ending: parsed.nav.endingValue,
-      }).eq("id", id);
-      if (error) throw new Error(error.message);
+      // The row keeps its name; the server derives the summary fields from the XML
+      await portfolioApi.update(id, fn, xml);
       setActivePortfolioId(id);
       localStorage.setItem("ibkr_last_portfolio", id);
       await loadPortfolios();
@@ -263,7 +231,7 @@ export default function IBKRApp() {
 
   const deletePortfolio = async (id: string) => {
     if (!confirm("Delete this portfolio? This cannot be undone.")) return;
-    if (supabase) await supabase.from("ibkr_portfolios").delete().eq("id", id);
+    try { await portfolioApi.remove(id); } catch (e: unknown) { alert(e instanceof Error ? e.message : String(e)); return; }
     if (activePortfolioId === id) {
       setMulti(null); setActivePortfolioId(null);
       localStorage.removeItem("ibkr_last_portfolio");
@@ -371,16 +339,11 @@ export default function IBKRApp() {
           <div style={{ fontSize: 13, color: "#6b7280" }}>Interactive Brokers · portfolio analysis</div>
         </div>
 
-        {/* Supabase warning */}
-        {!sbOk && (
+        {/* Database warning */}
+        {!dbOk && (
           <div style={{ padding: "12px 16px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, fontSize: 12, color: "#dc2626", marginBottom: 20, lineHeight: 1.6 }}>
-            <strong>⚠ Supabase not configured</strong> — portfolios won&apos;t be saved across browsers.<br />
-            In Vercel → Project → Settings → Environment Variables, add:<br />
-            <code style={{ display: "block", marginTop: 6, background: "#fff0f0", padding: "4px 8px", borderRadius: 4, fontSize: 11 }}>
-              NEXT_PUBLIC_SUPABASE_URL = https://eepcpeoqeahqlsfpsebi.supabase.co<br />
-              NEXT_PUBLIC_SUPABASE_ANON_KEY = sb_publishable_p8OfcEVgF6EvVTnh7nVe9Q_YzmDyAmB
-            </code>
-            Then redeploy.
+            <strong>⚠ Database not configured</strong> — portfolios won&apos;t be saved.<br />
+            In Vercel → Project → Settings → Environment Variables, add <code>DATABASE_URL</code> (the Neon connection string), then redeploy.
           </div>
         )}
 
@@ -434,8 +397,8 @@ export default function IBKRApp() {
         <UploadModal
           pending={pendingXml}
           portfolios={portfolios}
-          onSaveNew={(name) => saveNewPortfolio(pendingXml.xml, pendingXml.fileName, pendingXml.parsed, name)}
-          onUpdate={(id) => updatePortfolio(id, pendingXml.xml, pendingXml.fileName, pendingXml.parsed)}
+          onSaveNew={(name) => saveNewPortfolio(pendingXml.xml, pendingXml.fileName, name)}
+          onUpdate={(id) => updatePortfolio(id, pendingXml.xml, pendingXml.fileName)}
           onSkip={() => setPendingXml(null)}
           saving={saving}
           error={saveError}
@@ -479,7 +442,7 @@ export default function IBKRApp() {
               ))}
             </select>
           )}
-          {!sbOk && <span className="pill pill-r" style={{ fontSize: 10 }}>Supabase ✗</span>}
+          {!dbOk && <span className="pill pill-r" style={{ fontSize: 10 }}>DB ✗</span>}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div style={{ textAlign: "right" }}>
@@ -559,8 +522,8 @@ export default function IBKRApp() {
         <UploadModal
           pending={pendingXml}
           portfolios={portfolios}
-          onSaveNew={(name) => saveNewPortfolio(pendingXml.xml, pendingXml.fileName, pendingXml.parsed, name)}
-          onUpdate={(id) => updatePortfolio(id, pendingXml.xml, pendingXml.fileName, pendingXml.parsed)}
+          onSaveNew={(name) => saveNewPortfolio(pendingXml.xml, pendingXml.fileName, name)}
+          onUpdate={(id) => updatePortfolio(id, pendingXml.xml, pendingXml.fileName)}
           onSkip={() => setPendingXml(null)}
           saving={saving}
           error={saveError}
