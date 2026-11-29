@@ -397,7 +397,7 @@ function parseStatements(all: Element[]): ParsedData {
       const open = isLast && el.tagName === "OpenDividendAccrual";
       const prev = accrualMap.get(key);
       const grossAmount = parseFloat(el.getAttribute("grossAmount") || "0");
-      if (prev) { prev.open ||= open; if (!(prev.grossAmount > 0) && grossAmount > 0) prev.grossAmount = grossAmount; return; }
+      if (prev) { prev.open ||= open; if (!(prev.grossAmount > 0) && grossAmount > 0) prev.grossAmount = grossAmount; if (open) { const tx = Math.abs(parseFloat(el.getAttribute("tax") || "0") || 0); if (tx) prev.tax = tx; } return; }
       accrualMap.set(key, {
         symbol,
         isin: el.getAttribute("isin") || "",
@@ -406,6 +406,7 @@ function parseStatements(all: Element[]): ParsedData {
         grossRate,
         quantity: parseFloat(el.getAttribute("quantity") || "0"),
         grossAmount: Math.abs(grossAmount),
+        tax: Math.abs(parseFloat(el.getAttribute("tax") || "0") || 0),
         currency: el.getAttribute("currency") || "",
         fxRate: parseFloat(el.getAttribute("fxRateToBase") || "1"),
         open,

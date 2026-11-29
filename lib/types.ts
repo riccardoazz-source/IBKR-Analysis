@@ -123,6 +123,8 @@ export interface DividendAccrual {
   quantity: number;
   /** total for `quantity` shares, in `currency` */
   grossAmount: number;
+  /** withholding tax IBKR expects on it, positive, in `currency` (0 when not given) */
+  tax: number;
   currency: string;
   fxRate: number;
   /** still unpaid at the end of the statement */

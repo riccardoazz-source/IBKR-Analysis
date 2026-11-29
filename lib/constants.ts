@@ -62,13 +62,19 @@ tfoot td{padding:8px 10px;font-size:13px;font-variant-numeric:tabular-nums;borde
 .tbl-compact tbody td,.tbl-compact tfoot td{padding:4px 8px;font-size:12.5px;}
 .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
 .g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
+.g5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;}
 .g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:start;}
 .g-main{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;align-items:start;}
+@media(max-width:1000px) and (min-width:641px){
+  .g5{grid-template-columns:repeat(3,minmax(0,1fr));}
+}
 @media(max-width:640px){
   .g3{grid-template-columns:1fr 1fr;}
   .g3>:last-child:nth-child(odd){grid-column:span 2;}
   .g4{grid-template-columns:1fr 1fr;}
   .g4>:last-child:nth-child(odd){grid-column:span 2;}
+  .g5{grid-template-columns:1fr 1fr;}
+  .g5>:last-child:nth-child(odd){grid-column:span 2;}
   .g2{grid-template-columns:1fr;}
   .g-main{grid-template-columns:1fr;}
   .content-pad{padding:10px!important;}
