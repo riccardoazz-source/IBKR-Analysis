@@ -1,8 +1,8 @@
 "use client";
 import { useState, useMemo } from "react";
 import {
-  AreaChart, Area, LineChart, Line,
-  XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine,
+  AreaChart, Area, ComposedChart, Line,
+  XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, ReferenceArea,
 } from "recharts";
 import { fmtCcy, fmtNum, fmtPct, fmtDateS, dayKey } from "@/lib/formatters";
 import type { ParsedData } from "@/lib/types";
@@ -111,6 +111,39 @@ export default function PortfolioChart({ data }: Props) {
 
   const last = filtered[filtered.length - 1];
 
+  // Performance chart geometry: a fixed y-domain that always includes 0, so the
+  // loss zone below it can be shaded, and per-series gradient stops at 0 so each
+  // line turns red where it goes negative. SVG gradients default to the shape's
+  // own bounding box, so each stop is placed within that series' own range.
+  const perf = useMemo(() => {
+    const t = filtered.map((p) => p.simpleTotal);
+    const pr = filtered.map((p) => p.simplePrice);
+    const all = [...t, ...pr];
+    if (!all.length) return null;
+    const min = Math.min(...all), max = Math.max(...all);
+    const span = Math.max(max, 0) - Math.min(min, 0) || 1;
+    const step = [1, 2, 5, 10, 20, 25, 50, 100].find((s) => span / s <= 6) ?? 200;
+    const pad = span * 0.06;
+    const lo = min >= 0 ? 0 : Math.floor((min - pad) / step) * step;
+    const hi = max <= 0 ? 0 : Math.ceil((max + pad) / step) * step;
+    // Where 0 falls inside [hi..lo], top to bottom, clamped: 1 = all positive.
+    const zeroAt = (top: number, bottom: number) =>
+      top <= 0 ? 0 : bottom >= 0 ? 1 : top / (top - bottom);
+    const tMax = Math.max(...t), tMin = Math.min(...t), pMax = Math.max(...pr), pMin = Math.min(...pr);
+    const ticks: number[] = [];
+    for (let v = lo; v <= hi + 1e-9; v += step) ticks.push(+v.toFixed(6));
+    return {
+      domain: [lo, hi] as [number, number],
+      ticks,
+      totalStroke: zeroAt(tMax, tMin),
+      priceStroke: zeroAt(pMax, pMin),
+      totalFill: zeroAt(Math.max(tMax, 0), Math.min(tMin, 0)),
+      // a perfectly flat series has a zero-height box, where a gradient paints nothing
+      flatTotal: tMax === tMin,
+      flatPrice: pMax === pMin,
+    };
+  }, [filtered]);
+
   if (!hasDailyData) return (
     <div className="card">
       <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, padding: "10px 14px", fontSize: 12, color: "#92400e" }}>
@@ -178,21 +211,64 @@ export default function PortfolioChart({ data }: Props) {
               <div style={{ display: "flex", gap: 16, marginTop: 4, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: "#16a34a" }}>— Total (incl. div.)</span>
                 <span style={{ fontSize: 12, fontWeight: 700, color: "#f59e0b" }}>— Price (excl. div.)</span>
+                <span style={{ fontSize: 12, fontWeight: 700, color: "#dc2626" }}>■ below 0 = loss</span>
               </div>
             </div>
             <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={filtered} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
+              <ComposedChart data={filtered} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="perfTotalStroke" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset={perf?.totalStroke ?? 1} stopColor="#16a34a" />
+                    <stop offset={perf?.totalStroke ?? 1} stopColor="#dc2626" />
+                  </linearGradient>
+                  <linearGradient id="perfPriceStroke" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset={perf?.priceStroke ?? 1} stopColor="#f59e0b" />
+                    <stop offset={perf?.priceStroke ?? 1} stopColor="#ef4444" />
+                  </linearGradient>
+                  <linearGradient id="perfTotalFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset={0} stopColor="#16a34a" stopOpacity={0.22} />
+                    <stop offset={perf?.totalFill ?? 1} stopColor="#16a34a" stopOpacity={0.04} />
+                    <stop offset={perf?.totalFill ?? 1} stopColor="#dc2626" stopOpacity={0.06} />
+                    <stop offset={1} stopColor="#dc2626" stopOpacity={0.3} />
+                  </linearGradient>
+                </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
                 <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
-                <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} width={44} tickFormatter={(v: number) => v.toFixed(1) + "%"} />
+                <YAxis
+                  domain={perf?.domain ?? ["auto", "auto"]}
+                  ticks={perf?.ticks}
+                  interval={0}
+                  allowDataOverflow
+                  tick={(props: { x: number; y: number; payload: { value: number } }) => (
+                    <text x={props.x} y={props.y} dy={3} textAnchor="end" fontSize={10}
+                      fill={props.payload.value < 0 ? "#dc2626" : "#9ca3af"} fontWeight={props.payload.value === 0 ? 700 : 400}>
+                      {props.payload.value.toFixed(1)}%
+                    </text>
+                  )}
+                  axisLine={false} tickLine={false} width={44}
+                />
+                {perf && perf.domain[0] < 0 && (
+                  <ReferenceArea y1={perf.domain[0]} y2={0} fill="#fef2f2" fillOpacity={1} stroke="none" ifOverflow="hidden" />
+                )}
                 <Tooltip
                   contentStyle={{ borderRadius: 8, fontSize: 12, border: "1px solid #e5e7eb" }}
-                  formatter={(v: number, n: string) => [v?.toFixed(2) + "%", n === "simpleTotal" ? "Total (incl. div.)" : "Price (excl. div.)"]}
+                  formatter={(v: number, n: string) => [
+                    <span key="v" style={{ color: v < 0 ? "#dc2626" : undefined, fontWeight: 600 }}>{(v >= 0 ? "+" : "") + v?.toFixed(2)}%</span>,
+                    n === "simpleTotal" ? "Total (incl. div.)" : "Price (excl. div.)",
+                  ]}
                 />
-                <ReferenceLine y={0} stroke="#e5e7eb" strokeWidth={1.5} />
-                <Line type="monotone" dataKey="simpleTotal" stroke="#16a34a" strokeWidth={2.5} dot={false} connectNulls name="simpleTotal" />
-                <Line type="monotone" dataKey="simplePrice" stroke="#f59e0b" strokeWidth={2} dot={false} strokeDasharray="5 3" connectNulls name="simplePrice" />
-              </LineChart>
+                <ReferenceLine y={0} stroke="#6b7280" strokeWidth={1.25} />
+                <Area
+                  type="monotone" dataKey="simpleTotal" baseValue={0} name="simpleTotal" connectNulls
+                  stroke={perf?.flatTotal ? ((last?.simpleTotal ?? 0) < 0 ? "#dc2626" : "#16a34a") : "url(#perfTotalStroke)"}
+                  strokeWidth={2.5} fill="url(#perfTotalFill)" isAnimationActive={false}
+                />
+                <Line
+                  type="monotone" dataKey="simplePrice" name="simplePrice" connectNulls dot={false}
+                  stroke={perf?.flatPrice ? ((last?.simplePrice ?? 0) < 0 ? "#ef4444" : "#f59e0b") : "url(#perfPriceStroke)"}
+                  strokeWidth={2} strokeDasharray="5 3" isAnimationActive={false}
+                />
+              </ComposedChart>
             </ResponsiveContainer>
             <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6, padding: "5px 0", borderTop: "1px solid #f3f4f6", flexWrap: "wrap" }}>
               <span style={{ fontSize: 11, color: "#9ca3af", marginRight: 4 }}>TWR (full period):</span>
