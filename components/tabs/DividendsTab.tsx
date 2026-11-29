@@ -3,7 +3,7 @@ import { useState, useMemo, useEffect, Fragment } from "react";
 import { BarChart, Bar, Cell, Rectangle, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, ReferenceLine } from "recharts";
 import Stat from "@/components/Stat";
 import PinnedPanel from "@/components/PinnedPanel";
-import MonthPayments, { receivedInMonth } from "@/components/MonthPayments";
+import MonthPayments, { receivedInMonth, ACCRUED, type ReceivedRow } from "@/components/MonthPayments";
 import { fmtCcy, fmtNum, fmtDate, fmtMY } from "@/lib/formatters";
 import { COLORS } from "@/lib/constants";
 import { parseIBDate } from "@/lib/parser";
@@ -29,7 +29,6 @@ function YieldBadge({ symbol, isin, currency }: { symbol: string; isin: string; 
 
 interface PriceResult { series: { date: string; price: number }[]; currency: string; ticker: string; }
 
-const ACCRUED = "#ea580c";
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 function shortTs(ts: number) {
   const d = new Date(ts);
@@ -114,13 +113,7 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
   const [openMonth, setOpenMonth] = useState<string | null>(null);
   const toggleMonth = (k: string) => setOpenMonth((cur) => (cur === k ? null : k));
   useEffect(() => { if (openMonth) scrollToId(`div-month-${openMonth}`); }, [openMonth]);
-  // A month with only accruals has no payments to open: go to the accruals list.
-  const onBarClick = (d: { payload?: { key: string } }) => {
-    const k = d?.payload?.key;
-    if (!k) return;
-    if (paidKeys.has(k)) toggleMonth(k);
-    else scrollToId("div-accruals");
-  };
+  const onBarClick = (d: { payload?: { key: string } }) => { if (d?.payload?.key) toggleMonth(d.payload.key); };
 
   // One entry per symbol, summed across accounts (same security, same currency).
   const posMap = positions.reduce<Record<string, typeof positions[0]>>((m, p) => {
@@ -221,7 +214,20 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
   const inFilter = (k: string) =>
     divFilter === "all" ? true : divFilter.startsWith("y:") ? k.startsWith(divFilter.slice(2)) : divFilter.startsWith("m:") ? k === divFilter.slice(2) : true;
   const filteredChart = chartMonths.filter((m) => inFilter(m.key));
-  const paidKeys = new Set(byMonth.map((m) => m.key));
+  const paidByKey = Object.fromEntries(byMonth.map((m) => [m.key, m]));
+  const hasAcc = accruals.length > 0;
+  // Accrued dividends due in a month, as rows of that month's payment list.
+  const accruedRows = (k: string): ReceivedRow[] => accruals.filter((a) => a.key === k).map((a) => ({
+    pay: (a.payDate || a.exDate)!.toISOString().slice(0, 10),
+    symbol: a.symbol,
+    perShare: a.grossRate || null,
+    ccy: a.currency,
+    grossOrig: a.grossAmount,
+    gross: a.grossBase,
+    wht: a.taxBase,
+    net: a.netBase,
+    accrued: true,
+  }));
 
   const filteredByMonth = byMonth.filter((m) => inFilter(m.key));
 
@@ -329,36 +335,41 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                   <th style={{ textAlign: "right" }}>Withholding</th>
                   <th style={{ textAlign: "right" }}>Net (orig.)</th>
                   <th style={{ textAlign: "right" }}>Net ({account.currency})</th>
+                  {hasAcc && <th style={{ textAlign: "right" }}>Accrued</th>}
                   <th style={{ textAlign: "right" }}>% total</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredByMonth.map((m) => (
+                {filteredChart.map(({ key, label, accrued }) => {
+                  const m = paidByKey[key] ?? { key, label, gross: 0, wh: 0, net: 0, netOrigStr: "" };
+                  return (
                   <Fragment key={m.key}>
                   <tr id={`div-month-${m.key}`} onClick={() => toggleMonth(m.key)} style={{ cursor: "pointer", scrollMarginTop: 120, background: openMonth === m.key ? "#f0fdf4" : undefined }}>
                     <td style={{ fontWeight: 600 }}>
                       <span style={{ color: "#9ca3af", marginRight: 4, fontSize: 10 }}>{openMonth === m.key ? "▾" : "▸"}</span>
                       {m.label}
                     </td>
-                    <td style={{ textAlign: "right", color: "#d97706" }}>{fmtCcy(m.gross, account.currency)}</td>
-                    <td style={{ textAlign: "right", color: "#dc2626" }}>{fmtCcy(m.wh, account.currency)}</td>
+                    <td style={{ textAlign: "right", color: "#d97706" }}>{paidByKey[key] ? fmtCcy(m.gross, account.currency) : "—"}</td>
+                    <td style={{ textAlign: "right", color: "#dc2626" }}>{paidByKey[key] ? fmtCcy(m.wh, account.currency) : "—"}</td>
                     <td style={{ textAlign: "right", color: "#6b7280", fontSize: 12 }}>{m.netOrigStr || "—"}</td>
-                    <td style={{ textAlign: "right", color: "#16a34a", fontWeight: 700 }}>{fmtCcy(m.net, account.currency)}</td>
-                    <td style={{ textAlign: "right", color: "#9ca3af" }}>{filteredGross > 0 ? fmtNum(m.gross / filteredGross * 100, 2) + "%" : "—"}</td>
+                    <td style={{ textAlign: "right", color: "#16a34a", fontWeight: 700 }}>{paidByKey[key] ? fmtCcy(m.net, account.currency) : "—"}</td>
+                    {hasAcc && <td style={{ textAlign: "right", color: accrued ? ACCRUED : "#d1d5db", fontWeight: accrued ? 700 : 400 }}>{accrued ? fmtCcy(accrued, base) : "—"}</td>}
+                    <td style={{ textAlign: "right", color: "#9ca3af" }}>{filteredGross > 0 && paidByKey[key] ? fmtNum(m.gross / filteredGross * 100, 2) + "%" : "—"}</td>
                   </tr>
                   {openMonth === m.key && (
                     <tr>
-                      <td colSpan={6} style={{ padding: 0 }}>
+                      <td colSpan={hasAcc ? 7 : 6} style={{ padding: 0 }}>
                         <PinnedPanel>
                           <div style={{ padding: "10px 14px", background: "#f9fafb", borderTop: "1px solid #f3f4f6" }}>
-                            <MonthPayments rows={receivedInMonth(dividends, withholding, m.key)} base={account.currency} />
+                            <MonthPayments rows={[...receivedInMonth(dividends, withholding, m.key), ...accruedRows(m.key)]} base={account.currency} />
                           </div>
                         </PinnedPanel>
                       </td>
                     </tr>
                   )}
                   </Fragment>
-                ))}
+                  );
+                })}
               </tbody>
               <tfoot>
                 <tr>
@@ -367,6 +378,7 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                   <td style={{ textAlign: "right", color: "#dc2626" }}>{fmtCcy(filteredWH, account.currency)}</td>
                   <td style={{ textAlign: "right", color: "#6b7280" }}>{filteredNetOrigStr || "—"}</td>
                   <td style={{ textAlign: "right", color: "#16a34a" }}>{fmtCcy(filteredNet, account.currency)}</td>
+                  {hasAcc && <td style={{ textAlign: "right", color: ACCRUED }}>{fmtCcy(filteredChart.reduce((s, m) => s + m.accrued, 0), base)}</td>}
                   <td style={{ textAlign: "right", color: "#9ca3af" }}>100,00%</td>
                 </tr>
               </tfoot>
@@ -375,54 +387,6 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
         </>
       )}
 
-      {accruals.length > 0 && (
-        <div className="card" id="div-accruals" style={{ scrollMarginTop: 120 }}>
-          <div className="st" style={{ marginBottom: 4 }}>Dividend accruals</div>
-          <div style={{ fontSize: 11.5, color: "#9ca3af", marginBottom: 10 }}>
-            Declared and past the ex-date, so they are yours, but not paid yet. IBKR already counts them in the NAV.
-          </div>
-          <div className="tbl-x"><table className="stack-sm">
-            <thead>
-              <tr>
-                <th>Symbol</th>
-                <th>Ex-date</th>
-                <th>Pay date</th>
-                <th style={{ textAlign: "right" }}>Qty</th>
-                <th style={{ textAlign: "right" }}>Per share</th>
-                <th style={{ textAlign: "right" }}>Gross</th>
-                <th style={{ textAlign: "right" }}>Withholding</th>
-                <th style={{ textAlign: "right" }}>Net ({base})</th>
-              </tr>
-            </thead>
-            <tbody>
-              {accruals.map((a, i) => (
-                <tr key={`${a.symbol}-${i}`}>
-                  <td style={{ fontWeight: 700 }}>{a.symbol}</td>
-                  <td style={{ color: "#6b7280" }}>{fmtDate(a.exDate) ?? "—"}</td>
-                  <td style={{ color: ACCRUED, fontWeight: 600 }}>{fmtDate(a.payDate) ?? "—"}</td>
-                  <td style={{ textAlign: "right" }}>{fmtNum(a.quantity, 0)}</td>
-                  <td style={{ textAlign: "right", color: "#6b7280" }}>{fmtNum(a.grossRate, 4)} {a.currency}</td>
-                  <td style={{ textAlign: "right", color: "#d97706" }}>
-                    {a.currency !== base && <span style={{ color: "#9ca3af", fontSize: 11, marginRight: 6 }}>{fmtNum(a.grossAmount, 2)} {a.currency}</span>}
-                    {fmtCcy(a.grossBase, base)}
-                  </td>
-                  <td style={{ textAlign: "right", color: "#dc2626" }}>{a.tax ? fmtCcy(a.taxBase, base) : "—"}</td>
-                  <td style={{ textAlign: "right", color: ACCRUED, fontWeight: 700 }}>{fmtCcy(a.netBase, base)}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td>TOTAL · {accruals.length} accrued</td>
-                <td></td><td></td><td></td><td></td>
-                <td style={{ textAlign: "right", color: "#d97706" }}>{fmtCcy(accruals.reduce((s, a) => s + a.grossBase, 0), base)}</td>
-                <td style={{ textAlign: "right", color: "#dc2626" }}>{fmtCcy(accruals.reduce((s, a) => s + a.taxBase, 0), base)}</td>
-                <td style={{ textAlign: "right", color: ACCRUED }}>{fmtCcy(accruedNet, base)}</td>
-              </tr>
-            </tfoot>
-          </table></div>
-        </div>
-      )}
 
       <div className="card">
         <div className="st">By security</div>

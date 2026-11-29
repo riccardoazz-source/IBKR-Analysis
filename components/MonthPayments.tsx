@@ -15,7 +15,11 @@ export interface ReceivedRow {
   gross: number;
   wht: number;
   net: number;
+  /** declared and past the ex-date, not paid yet: `pay` is the date it is due */
+  accrued?: boolean;
 }
+
+export const ACCRUED = "#ea580c";
 
 const ymd = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
 const dayDiff = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000;
@@ -55,7 +59,12 @@ export default function MonthPayments({ rows, base, emptyText = "No payments rec
   base: string;
   emptyText?: string;
 }) {
-  const tot = rows.reduce((s, r) => ({ gross: s.gross + r.gross, wht: s.wht + r.wht, net: s.net + r.net }), { gross: 0, wht: 0, net: 0 });
+  const sum = (rs: ReceivedRow[]) => rs.reduce((s, r) => ({ gross: s.gross + r.gross, wht: s.wht + r.wht, net: s.net + r.net }), { gross: 0, wht: 0, net: 0 });
+  const paid = rows.filter((r) => !r.accrued);
+  const accrued = rows.filter((r) => r.accrued);
+  const tot = sum(rows);
+  const totPaid = sum(paid);
+  const totAcc = sum(accrued);
   return (
     <div className="tbl-x"><table className="tbl-compact stack-sm">
       <thead><tr>
@@ -68,8 +77,11 @@ export default function MonthPayments({ rows, base, emptyText = "No payments rec
       <tbody>
         {rows.length === 0 && <tr><td colSpan={6} style={{ color: "#9ca3af" }}>{emptyText}</td></tr>}
         {rows.map((r) => (
-          <tr key={r.symbol + r.pay}>
-            <td style={{ color: "#6b7280" }}>{fmtDay(r.pay)}</td>
+          <tr key={r.symbol + r.pay + (r.accrued ? "a" : "")} style={r.accrued ? { background: "#fff7ed" } : undefined}>
+            <td style={{ color: r.accrued ? ACCRUED : "#6b7280" }}>
+              {fmtDay(r.pay)}
+              {r.accrued && <span className="pill" style={{ marginLeft: 6, background: "#ffedd5", color: ACCRUED, border: "1px solid #fed7aa", fontSize: 10 }}>accrued</span>}
+            </td>
             <td><strong>{r.symbol}</strong></td>
             <td style={{ textAlign: "right", color: "#6b7280" }}>{r.perShare != null ? `${fmtNum(r.perShare, 4)} ${r.ccy}` : "—"}</td>
             <td style={{ textAlign: "right", color: "#d97706" }}>
@@ -77,11 +89,36 @@ export default function MonthPayments({ rows, base, emptyText = "No payments rec
               {fmtCcy(r.gross, base)}
             </td>
             <td style={{ textAlign: "right", color: "#dc2626" }}>{r.wht ? fmtCcy(r.wht, base) : "—"}</td>
-            <td style={{ textAlign: "right", color: "#16a34a", fontWeight: 700 }}>{fmtCcy(r.net, base)}</td>
+            <td style={{ textAlign: "right", color: r.accrued ? ACCRUED : "#16a34a", fontWeight: 700 }}>{fmtCcy(r.net, base)}</td>
           </tr>
         ))}
       </tbody>
-      {rows.length > 1 && (
+      {accrued.length > 0 ? (
+        <tfoot>
+          {paid.length > 0 && (
+            <tr>
+              <td colSpan={3}>Received · {paid.length} payments</td>
+              <td style={{ textAlign: "right", color: "#d97706" }}>{fmtCcy(totPaid.gross, base)}</td>
+              <td style={{ textAlign: "right", color: "#dc2626" }}>{fmtCcy(totPaid.wht, base)}</td>
+              <td style={{ textAlign: "right", color: "#16a34a" }}>{fmtCcy(totPaid.net, base)}</td>
+            </tr>
+          )}
+          <tr>
+            <td colSpan={3} style={{ color: ACCRUED }}>Accrued · {accrued.length} not paid yet</td>
+            <td style={{ textAlign: "right", color: "#d97706" }}>{fmtCcy(totAcc.gross, base)}</td>
+            <td style={{ textAlign: "right", color: "#dc2626" }}>{fmtCcy(totAcc.wht, base)}</td>
+            <td style={{ textAlign: "right", color: ACCRUED }}>{fmtCcy(totAcc.net, base)}</td>
+          </tr>
+          {paid.length > 0 && (
+            <tr>
+              <td colSpan={3}>TOTAL</td>
+              <td style={{ textAlign: "right", color: "#d97706" }}>{fmtCcy(tot.gross, base)}</td>
+              <td style={{ textAlign: "right", color: "#dc2626" }}>{fmtCcy(tot.wht, base)}</td>
+              <td style={{ textAlign: "right", color: "#374151" }}>{fmtCcy(tot.net, base)}</td>
+            </tr>
+          )}
+        </tfoot>
+      ) : rows.length > 1 && (
         <tfoot><tr>
           <td colSpan={3}>TOTAL · {rows.length} payments</td>
           <td style={{ textAlign: "right", color: "#d97706" }}>{fmtCcy(tot.gross, base)}</td>
