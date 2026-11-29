@@ -18,7 +18,7 @@ const TABS = ["overview", "irr", "cash", "transactions", "benchmarks", "dividend
 type Tab = typeof TABS[number];
 const TAB_LABELS: Record<Tab, string> = {
   overview: "Overview", irr: "Returns & IRR",
-  cash: "Cash", transactions: "Transactions", benchmarks: "Benchmarks", dividends: "Dividends", forecast: "Forecast",
+  cash: "Cash", transactions: "Transactions", benchmarks: "Benchmarks", dividends: "Dividends", forecast: "Forecast dividends",
 };
 
 /* ─── helpers ─── */

@@ -1,22 +1,32 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import Stat from "@/components/Stat";
+import PinnedPanel from "@/components/PinnedPanel";
 import { fmtCcy, fmtNum, fmtPct } from "@/lib/formatters";
-import { projectDividends, addDays, monthKey, type DivEvent, type Projection } from "@/lib/forecast";
+import {
+  projectDividends, addDays, monthKey, daysBetween, periodDays, chooseSource, medianLag, matchExDate,
+  amountsConsistent, dropNearDeclared, type DivEvent, type Projection,
+} from "@/lib/forecast";
 import type { ParsedData } from "@/lib/types";
 
 // Dividend forecast: what the current holdings should pay over the coming
-// months, from each holding's own per-share history. Months already past show
-// what was actually received (IBKR), months ahead what is projected.
+// months. The projection follows each holding's own IBKR payments when it has
+// them (that is what the account receives); Yahoo leads only for holdings too
+// new to have paid. Months already past show what IBKR actually paid.
+//
+// Dates: pay dates drive the calendar. Ex-dates come from IBKR's dividend
+// accruals when the query includes them, else from Yahoo when its amounts agree
+// with IBKR's; announcement dates exist only for US listings (Nasdaq).
 
 type YahooHistory = { ticker: string; currency: string; events: DivEvent[] };
-type Fetch = { state: "loading" } | { state: "ok"; data: YahooHistory } | { state: "fail" };
+type Fetch<T> = { state: "loading" } | { state: "ok"; data: T } | { state: "fail" };
+type CalendarRow = { declared: string | null; ex: string | null; record: string | null; pay: string | null; amount: number | null };
+type Calendar = { ticker: string | null; rows: CalendarRow[] };
 
 interface Holding {
   symbol: string;
   isin: string;
-  description: string;
   currency: string;
   shares: number;
   valueBase: number;
@@ -25,12 +35,23 @@ interface Holding {
 
 interface Payment {
   symbol: string;
-  date: string;
+  pay: string;
+  ex: string | null;
+  /** ex-date is an estimate (derived from the usual lag), not a known date */
+  exEstimated: boolean;
   perShare: number;
   ccy: string;
   gross: number;
   net: number;
-  pending: boolean;
+  declared: boolean;
+}
+
+interface PastPayment {
+  pay: string;
+  ex: string | null;
+  perShare: number | null;
+  ccy: string;
+  gross: number;
 }
 
 interface HoldingForecast extends Holding {
@@ -39,14 +60,18 @@ interface HoldingForecast extends Holding {
   ccy: string;
   projection: Projection;
   whtRate: number;
+  lag: number | null;
   payments: Payment[];
+  past: PastPayment[];
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const FREQ_LABEL: Record<string, string> = { weekly: "Weekly", monthly: "Monthly", quarterly: "Quarterly", semiannual: "Semi-annual", annual: "Annual" };
 const ymd = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : "");
 const ibkrYmd = (s: string) => (s && s.length >= 8 ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : "");
-const fmtDay = (s: string) => new Date(`${s}T12:00:00Z`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+const fmtDay = (s: string | null | undefined) =>
+  s ? new Date(`${s}T12:00:00Z`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—";
+const RECENT = 400;
 
 async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
   const queue = [...items];
@@ -56,18 +81,21 @@ async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
 }
 
 export default function ForecastTab({ data }: { data: ParsedData }) {
-  const { positions, dividends, withholding, cashByCcy, account } = data;
+  const { positions, dividends, withholding, dividendAccruals, cashByCcy, account } = data;
   const base = account.currency;
   const today = ymd(new Date());
   const thisYear = +today.slice(0, 4);
+  const reportDay = ibkrYmd(account.toDate) || today;
   const [year, setYear] = useState(thisYear);
   const [mode, setMode] = useState<"gross" | "net">("net");
-  const [yahoo, setYahoo] = useState<Record<string, Fetch>>({});
+  const [yahoo, setYahoo] = useState<Record<string, Fetch<YahooHistory>>>({});
+  const [calendars, setCalendars] = useState<Record<string, Fetch<Calendar>>>({});
+  const [open, setOpen] = useState<string | null>(null);
 
   const holdings: Holding[] = useMemo(() => {
     const m = new Map<string, Holding>();
     positions.forEach((p) => {
-      const h = m.get(p.symbol) ?? { symbol: p.symbol, isin: p.isin, description: p.description, currency: p.currency, shares: 0, valueBase: 0, costBase: 0 };
+      const h = m.get(p.symbol) ?? { symbol: p.symbol, isin: p.isin, currency: p.currency, shares: 0, valueBase: 0, costBase: 0 };
       h.shares += p.position;
       h.valueBase += p.positionValue * p.fxRate;
       h.costBase += p.costBasis * p.fxRate;
@@ -87,9 +115,9 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
 
   useEffect(() => {
     let cancelled = false;
-    setYahoo(Object.fromEntries(holdings.map((h) => [h.symbol, { state: "loading" } as Fetch])));
+    setYahoo(Object.fromEntries(holdings.map((h) => [h.symbol, { state: "loading" }])));
     pool(holdings, 4, async (h) => {
-      let f: Fetch = { state: "fail" };
+      let f: Fetch<YahooHistory> = { state: "fail" };
       try {
         const q = new URLSearchParams({ symbol: h.symbol, isin: h.isin, currency: h.currency });
         const r = await fetch(`/api/dividend-history?${q}`);
@@ -100,56 +128,110 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
     return () => { cancelled = true; };
   }, [holdings]);
 
+  // Announcement dates: fetched when a US-listed holding is opened.
+  useEffect(() => {
+    const h = holdings.find((x) => x.symbol === open);
+    if (!h || !h.isin.toUpperCase().startsWith("US") || calendars[h.symbol]) return;
+    setCalendars((p) => ({ ...p, [h.symbol]: { state: "loading" } }));
+    fetch(`/api/dividend-calendar?${new URLSearchParams({ isin: h.isin, symbol: h.symbol })}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((c: Calendar) => setCalendars((p) => ({ ...p, [h.symbol]: { state: "ok", data: c } })))
+      .catch(() => setCalendars((p) => ({ ...p, [h.symbol]: { state: "fail" } })));
+  }, [open, holdings, calendars]);
+
   const forecasts: HoldingForecast[] = useMemo(() => {
     const horizon = `${thisYear + 1}-12-31`;
+    const recentCut = addDays(today, -RECENT);
     return holdings.map((h) => {
-      const own = dividends.filter((d) => d.symbol === h.symbol);
+      const own = dividends.filter((d) => d.symbol === h.symbol && d.date);
       const grossBase = own.reduce((s, d) => s + d.amount * d.fxRate, 0);
       const whtBase = withholding.filter((w) => w.symbol === h.symbol).reduce((s, w) => s + w.amount * w.fxRate, 0);
       const whtRate = grossBase > 0 ? Math.min(0.6, Math.max(0, -whtBase / grossBase)) : 0;
 
-      // IBKR's own history: per-share rate from the description, pay date as date.
-      const ibkrEvents: DivEvent[] = [];
-      let ibkrCcy = h.currency;
+      // IBKR's payments, one per pay date (two accounts paying the same day merge).
+      const byPay = new Map<string, PastPayment>();
       own.forEach((d) => {
+        const pay = ymd(d.date);
         const m = (d.description || "").match(/([\d.]+)\s+PER\s+SHARE/i);
-        if (m && d.date && d.amount > 0) { ibkrEvents.push({ date: ymd(d.date), amount: parseFloat(m[1]) }); ibkrCcy = d.currency; }
+        const prev = byPay.get(pay) ?? { pay, ex: null, perShare: m ? parseFloat(m[1]) : null, ccy: d.currency, gross: 0 };
+        prev.gross += d.amount * d.fxRate;
+        byPay.set(pay, prev);
       });
+      const pastAll = [...byPay.values()].filter((p) => p.gross !== 0).sort((a, b) => a.pay.localeCompare(b.pay));
+      const ibkrEvents: DivEvent[] = pastAll.filter((p) => p.perShare && p.gross > 0).map((p) => ({ date: p.pay, amount: p.perShare! }));
+      const ibkrCcy = pastAll.find((p) => p.perShare)?.ccy ?? h.currency;
+      const ibkrRecent = ibkrEvents.filter((e) => e.date > recentCut);
+
+      // Accruals: one per ex-date (two accounts accrue the same dividend twice).
+      const accr = new Map<string, { ex: string; pay: string | null; rate: number; ccy: string; fx: number; amount: number; open: boolean }>();
+      dividendAccruals.filter((a) => a.symbol === h.symbol && a.exDate).forEach((a) => {
+        const ex = ymd(a.exDate);
+        const prev = accr.get(ex);
+        if (prev) { prev.amount += a.grossAmount; prev.open ||= a.open; return; }
+        accr.set(ex, { ex, pay: a.payDate ? ymd(a.payDate) : null, rate: a.grossRate, ccy: a.currency, fx: a.fxRate || fx[a.currency] || 0, amount: a.grossAmount, open: a.open });
+      });
+      const accruals = [...accr.values()];
 
       const y = yahoo[h.symbol];
       const yh = y?.state === "ok" ? y.data : null;
-      const yahooRecent = yh ? yh.events.filter((e) => e.date > addDays(today, -400)) : [];
-      let source: HoldingForecast["source"] = null;
-      let events: DivEvent[] = [];
-      let ccy = h.currency;
-      if (yh && yahooRecent.length && fx[yh.currency] != null) { source = "yahoo"; events = yh.events; ccy = yh.currency; }
-      else if (ibkrEvents.length && fx[ibkrCcy] != null) { source = "ibkr"; events = ibkrEvents; ccy = ibkrCcy; }
+      const yRecent = yh ? yh.events.filter((e) => e.date > recentCut && e.date <= today) : [];
+      // Yahoo's dates are only usable when its amounts describe the same payout.
+      const yahooAgrees = !!yh && fx[yh.currency] != null && (ibkrRecent.length === 0 ||
+        amountsConsistent(yRecent.map((e) => e.amount * fx[yh.currency]), ibkrRecent.map((e) => e.amount * (fx[ibkrCcy] ?? 0))));
 
+      const source = chooseSource(ibkrRecent.length, yahooAgrees || ibkrRecent.length === 0 ? yRecent.length : 0);
+      const exList = accruals.length ? accruals.map((a) => a.ex) : yahooAgrees && yh ? yh.events.map((e) => e.date) : [];
+
+      // Ex-date for each past payment, and the usual ex→pay lag.
+      pastAll.forEach((p) => {
+        const a = accruals.find((x) => x.pay && Math.abs(daysBetween(x.pay, p.pay)) <= 3);
+        p.ex = a?.ex ?? matchExDate(p.pay, exList);
+      });
+      const lag = medianLag([
+        ...accruals.filter((a) => a.pay).map((a) => ({ ex: a.ex, pay: a.pay! })),
+        ...pastAll.filter((p) => p.ex).map((p) => ({ ex: p.ex!, pay: p.pay })),
+      ]) ?? (source === "yahoo" ? 7 : null);
+
+      const events = source === "ibkr" ? ibkrEvents : source === "yahoo" && yh ? yh.events : [];
+      const ccy = source === "yahoo" && yh ? yh.currency : ibkrCcy;
       const projection = projectDividends(events, today, horizon);
       const rate = fx[ccy] ?? 0;
-      const pay = (date: string, perShare: number, pending: boolean): Payment => {
-        const gross = h.shares * perShare * rate;
-        return { symbol: h.symbol, date, perShare, ccy, gross, net: gross * (1 - whtRate), pending };
-      };
-      const payments = projection.dates.map((d) => pay(d, projection.perShare, false));
 
-      // Declared but not yet paid: a recent ex-date with no matching IBKR payment.
-      // It sits before the projection's first date, so it would otherwise vanish.
-      if (source === "yahoo") {
-        const lastPaid = own.reduce((mx, d) => (d.date && ymd(d.date) > mx ? ymd(d.date) : mx), "");
-        events
+      const make = (pay: string, ex: string | null, exEstimated: boolean, perShare: number, gross: number, declared: boolean, pccy = ccy): Payment =>
+        ({ symbol: h.symbol, pay, ex, exEstimated, perShare, ccy: pccy, gross, net: gross * (1 - whtRate), declared });
+
+      // Declared: IBKR accruals still unpaid, then (Yahoo-led holdings only) a
+      // recent ex-date with no payment yet. Both outrank the projection nearby.
+      const declared: Payment[] = accruals
+        .filter((a) => a.open && a.pay && a.pay > reportDay)
+        .map((a) => make(a.pay!, a.ex, false, a.rate, (a.amount > 0 ? a.amount : h.shares * a.rate) * a.fx, true, a.ccy));
+      if (source === "yahoo" && yh && !accruals.length) {
+        const lastPaid = pastAll.at(-1)?.pay ?? "";
+        yh.events
           .filter((e) => e.date <= today && e.date > addDays(today, -35) && e.date > lastPaid)
           .forEach((e) => {
-            const expected = addDays(e.date, 7);
-            payments.unshift(pay(expected > today ? expected : addDays(today, 1), e.amount, true));
+            const pay = addDays(e.date, lag ?? 7);
+            declared.push(make(pay > today ? pay : addDays(today, 1), e.date, false, e.amount, h.shares * e.amount * rate, true));
           });
       }
 
-      return { ...h, source, ticker: yh?.ticker ?? null, ccy, projection, whtRate, payments };
-    });
-  }, [holdings, dividends, withholding, yahoo, fx, today, thisYear]);
+      // Projection dates are pay dates when IBKR leads, ex-dates when Yahoo does.
+      const projected = projection.dates.map((d) => {
+        const pay = source === "yahoo" ? addDays(d, lag ?? 7) : d;
+        const ex = source === "yahoo" ? d : lag != null ? addDays(d, -lag) : null;
+        return make(pay, ex, source !== "yahoo", projection.perShare, h.shares * projection.perShare * rate, false);
+      });
+      const window = projection.frequency ? periodDays(projection.frequency) / 2 : 15;
+      const keepPays = new Set(dropNearDeclared(projected.map((p) => p.pay), declared.map((d) => d.pay), window));
+      const payments = [...declared, ...projected.filter((p) => keepPays.has(p.pay))]
+        .filter((p) => p.pay > today || p.declared)
+        .sort((a, b) => a.pay.localeCompare(b.pay));
 
-  const allPayments = useMemo(() => forecasts.flatMap((f) => f.payments).sort((a, b) => a.date.localeCompare(b.date)), [forecasts]);
+      return { ...h, source, ticker: yh?.ticker ?? null, ccy, projection, whtRate, lag, payments, past: pastAll };
+    });
+  }, [holdings, dividends, withholding, dividendAccruals, yahoo, fx, today, thisYear, reportDay]);
+
+  const allPayments = useMemo(() => forecasts.flatMap((f) => f.payments).sort((a, b) => a.pay.localeCompare(b.pay)), [forecasts]);
   const amt = (p: { gross: number; net: number }) => (mode === "gross" ? p.gross : p.net);
 
   // Received, per month, from the statement: dividends plus their withholding.
@@ -170,26 +252,24 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
   const chart = MONTHS.map((label, i) => {
     const k = `${year}-${String(i + 1).padStart(2, "0")}`;
     const confirmed = received[k] ? amt(received[k]) : 0;
-    const estimated = allPayments.filter((p) => monthKey(p.date) === k).reduce((s, p) => s + amt(p), 0);
+    const estimated = allPayments.filter((p) => monthKey(p.pay) === k).reduce((s, p) => s + amt(p), 0);
     return { label, confirmed: +confirmed.toFixed(2), estimated: +estimated.toFixed(2) };
   });
   const yearConfirmed = chart.reduce((s, r) => s + r.confirmed, 0);
   const yearEstimated = chart.reduce((s, r) => s + r.estimated, 0);
 
   const in12 = addDays(today, 365);
-  const next12 = allPayments.filter((p) => p.date <= in12);
+  const next12 = allPayments.filter((p) => p.pay <= in12);
   const next12Amt = next12.reduce((s, p) => s + amt(p), 0);
   const next12Gross = next12.reduce((s, p) => s + p.gross, 0);
   const longValue = holdings.reduce((s, h) => s + Math.max(0, h.valueBase), 0);
   const costAbs = holdings.reduce((s, h) => s + Math.abs(h.costBase), 0);
-  const upcoming = allPayments.filter((p) => p.date <= addDays(today, 60));
+  const upcoming = allPayments.filter((p) => p.pay <= addDays(today, 60));
+  const upcomingTotal = upcoming.reduce((s, p) => s + amt(p), 0);
 
-  const loading = (Object.values(yahoo) as Fetch[]).filter((f) => f.state === "loading").length;
-  const reportDay = ibkrYmd(account.toDate);
-
-  const rows = [...forecasts].sort((a, b) =>
-    b.payments.filter((p) => p.date <= in12).reduce((s, p) => s + p.gross, 0) -
-    a.payments.filter((p) => p.date <= in12).reduce((s, p) => s + p.gross, 0));
+  const loading = (Object.values(yahoo) as Fetch<YahooHistory>[]).filter((f) => f.state === "loading").length;
+  const sum12 = (f: HoldingForecast, pick: (p: Payment) => number) => f.payments.filter((p) => p.pay <= in12).reduce((s, p) => s + pick(p), 0);
+  const rows = [...forecasts].sort((a, b) => sum12(b, (p) => p.gross) - sum12(a, (p) => p.gross));
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -215,7 +295,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
       </div>
 
       <div className="card">
-        <div className="st">{year} by month · {mode}</div>
+        <div className="st">{year} by month · {mode} · by pay date</div>
         <ResponsiveContainer width="100%" height={220}>
           <BarChart data={chart} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
@@ -230,75 +310,192 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
           </BarChart>
         </ResponsiveContainer>
         <div style={{ display: "flex", gap: 14, fontSize: 11, color: "#6b7280", marginTop: 6, flexWrap: "wrap" }}>
-          <span><span style={{ color: "#f59e0b" }}>■</span> Received (IBKR, to {reportDay ? fmtDay(reportDay) : "last statement"})</span>
-          <span><span style={{ color: "#fcd9a0" }}>■</span> Estimated</span>
+          <span><span style={{ color: "#f59e0b" }}>■</span> Received (IBKR, to {fmtDay(reportDay)})</span>
+          <span><span style={{ color: "#fcd9a0" }}>■</span> Expected</span>
         </div>
       </div>
 
       <div className="card">
         <div className="st">Next 60 days · {upcoming.length} payments</div>
-        {upcoming.length === 0 && <div style={{ fontSize: 12, color: "#9ca3af" }}>{loading ? "Loading…" : "Nothing expected in the next 60 days."}</div>}
-        {upcoming.map((p, i) => (
-          <div key={p.symbol + p.date + i} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, padding: "6px 0", borderBottom: "1px solid #f3f4f6" }}>
-            <span style={{ minWidth: 0 }}>
-              <span style={{ color: "#9ca3af", marginRight: 10, fontVariantNumeric: "tabular-nums" }}>{fmtDay(p.date)}</span>
-              <strong>{p.symbol}</strong>
-              {p.pending && <span className="pill pill-g" style={{ marginLeft: 6, fontSize: 10 }}>declared</span>}
-            </span>
-            <span style={{ fontWeight: 600, flexShrink: 0 }} className={amt(p) < 0 ? "neg" : undefined}>{fmtCcy(amt(p), base)}</span>
-          </div>
-        ))}
+        <div className="tbl-x"><table>
+          <thead><tr>
+            <th>Pay date</th><th>Symbol</th><th>Ex-date</th>
+            <th style={{ textAlign: "right" }}>Amount ({mode})</th>
+          </tr></thead>
+          <tbody>
+            {upcoming.length === 0 && (
+              <tr><td colSpan={4} style={{ color: "#9ca3af" }}>{loading ? "Loading…" : "Nothing expected in the next 60 days."}</td></tr>
+            )}
+            {upcoming.map((p, i) => (
+              <tr key={p.symbol + p.pay + i}>
+                <td style={{ color: "#6b7280" }}>{fmtDay(p.pay)}</td>
+                <td>
+                  <strong>{p.symbol}</strong>
+                  {p.declared && <span className="pill pill-g" style={{ marginLeft: 6, fontSize: 10 }}>declared</span>}
+                </td>
+                <td style={{ color: "#9ca3af" }}>{p.ex ? `${p.exEstimated ? "~" : ""}${fmtDay(p.ex)}` : "—"}</td>
+                <td style={{ textAlign: "right", fontWeight: 600 }} className={amt(p) < 0 ? "neg" : undefined}>{fmtCcy(amt(p), base)}</td>
+              </tr>
+            ))}
+          </tbody>
+          {upcoming.length > 0 && (
+            <tfoot><tr>
+              <td colSpan={3}>TOTAL</td>
+              <td style={{ textAlign: "right" }}>{fmtCcy(upcomingTotal, base)}</td>
+            </tr></tfoot>
+          )}
+        </table></div>
       </div>
 
       <div className="card">
-        <div className="st">By holding</div>
+        <div className="st">By holding · tap a row for its dates</div>
         <div className="tbl-x"><table>
           <thead><tr>
             <th>Symbol</th><th>Frequency</th>
             <th style={{ textAlign: "right" }}>Per share</th>
             <th style={{ textAlign: "right" }}>Shares</th>
-            <th>Next</th>
+            <th>Next pay</th>
             <th style={{ textAlign: "right" }}>Next 12M ({mode})</th>
             <th style={{ textAlign: "right" }}>Fwd yield</th>
             <th>Source</th>
           </tr></thead>
           <tbody>
             {rows.map((f) => {
-              const y12 = f.payments.filter((p) => p.date <= in12);
-              const y12Amt = y12.reduce((s, p) => s + amt(p), 0);
-              const y12Gross = y12.reduce((s, p) => s + p.gross, 0);
-              const st = yahoo[f.symbol]?.state;
+              const y12Amt = sum12(f, amt);
+              const y12Gross = sum12(f, (p) => p.gross);
+              const has12 = f.payments.some((p) => p.pay <= in12);
               const status = f.projection.status;
+              const isOpen = open === f.symbol;
               return (
-                <tr key={f.symbol}>
-                  <td>
-                    <strong>{f.symbol}</strong>
-                    {f.shares < 0 && <span className="pill pill-r" style={{ marginLeft: 6, fontSize: 9 }}>SHORT</span>}
-                  </td>
-                  <td style={{ fontSize: 12 }}>
-                    {f.projection.frequency ? FREQ_LABEL[f.projection.frequency] : "—"}
-                    {status === "single" && <span style={{ color: "#9ca3af" }} title="Only one payment on record — assumed annual"> ?</span>}
-                    {status === "stale" && <span className="pill pill-a" style={{ marginLeft: 6, fontSize: 9 }} title="No payment for well over its usual interval">paused?</span>}
-                  </td>
-                  <td style={{ textAlign: "right" }}>{f.projection.perShare ? `${fmtNum(f.projection.perShare, 4)} ${f.ccy}` : "—"}</td>
-                  <td style={{ textAlign: "right" }}>{fmtNum(f.shares, 0)}</td>
-                  <td style={{ color: "#6b7280" }}>{f.payments[0] ? fmtDay(f.payments[0].date) : "—"}</td>
-                  <td style={{ textAlign: "right", fontWeight: 700 }} className={y12Amt < 0 ? "neg" : undefined}>{y12.length ? fmtCcy(y12Amt, base) : "—"}</td>
-                  <td style={{ textAlign: "right" }}>{y12.length && f.valueBase > 0 ? fmtPct(y12Gross / f.valueBase) : "—"}</td>
-                  <td style={{ fontSize: 11, color: "#9ca3af" }}>
-                    {st === "loading" ? "…" : f.source === "yahoo" ? (f.ticker ?? "Yahoo") : f.source === "ibkr" ? "IBKR history" : "no dividends"}
-                  </td>
-                </tr>
+                <Fragment key={f.symbol}>
+                  <tr style={{ cursor: "pointer", background: isOpen ? "#fffbeb" : undefined }} onClick={() => setOpen(isOpen ? null : f.symbol)}>
+                    <td>
+                      <span style={{ color: "#9ca3af", marginRight: 4, fontSize: 10 }}>{isOpen ? "▾" : "▸"}</span>
+                      <strong>{f.symbol}</strong>
+                      {f.shares < 0 && <span className="pill pill-r" style={{ marginLeft: 6, fontSize: 9 }}>SHORT</span>}
+                    </td>
+                    <td style={{ fontSize: 12 }}>
+                      {f.projection.frequency ? FREQ_LABEL[f.projection.frequency] : "—"}
+                      {status === "single" && <span style={{ color: "#9ca3af" }} title="Only one payment on record — assumed annual"> ?</span>}
+                      {status === "stale" && <span className="pill pill-a" style={{ marginLeft: 6, fontSize: 9 }} title="No payment for well over its usual interval">paused?</span>}
+                    </td>
+                    <td style={{ textAlign: "right" }}>{f.projection.perShare ? `${fmtNum(f.projection.perShare, 4)} ${f.ccy}` : "—"}</td>
+                    <td style={{ textAlign: "right" }}>{fmtNum(f.shares, 0)}</td>
+                    <td style={{ color: "#6b7280" }}>{fmtDay(f.payments[0]?.pay)}</td>
+                    <td style={{ textAlign: "right", fontWeight: 700 }} className={y12Amt < 0 ? "neg" : undefined}>{has12 ? fmtCcy(y12Amt, base) : "—"}</td>
+                    <td style={{ textAlign: "right" }}>{has12 && f.valueBase > 0 ? fmtPct(y12Gross / f.valueBase) : "—"}</td>
+                    <td style={{ fontSize: 11, color: "#9ca3af" }}>
+                      {yahoo[f.symbol]?.state === "loading" ? "…" : f.source === "ibkr" ? "IBKR history" : f.source === "yahoo" ? (f.ticker ?? "Yahoo") : "no dividends"}
+                    </td>
+                  </tr>
+                  {isOpen && (
+                    <tr>
+                      <td colSpan={8} style={{ padding: 0 }}>
+                        <PinnedPanel>
+                          <HoldingDates f={f} calendar={calendars[f.symbol]} base={base} mode={mode} />
+                        </PinnedPanel>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               );
             })}
           </tbody>
+          <tfoot><tr>
+            <td colSpan={5}>TOTAL</td>
+            <td style={{ textAlign: "right" }}>{fmtCcy(next12Amt, base)}</td>
+            <td style={{ textAlign: "right" }}>{longValue > 0 ? fmtPct(next12Gross / longValue) : "—"}</td>
+            <td></td>
+          </tr></tfoot>
         </table></div>
         <div style={{ fontSize: 10.5, color: "#9ca3af", marginTop: 10, lineHeight: 1.5 }}>
           Estimates, not announcements: each holding&apos;s recent per-share payout (averaged for weekly and monthly payers),
-          repeated at its usual interval, times the shares held today. Dates are ex-dates — the cash usually lands a few days later.
-          Net applies each holding&apos;s withholding rate observed in your statements. Holdings silent for well over their usual
-          interval are treated as paused and left out.
+          repeated at its usual interval, times the shares held today — following IBKR&apos;s own payments whenever there are
+          at least two. &quot;Declared&quot; payments are already fixed. Net applies each holding&apos;s withholding rate observed
+          in your statements. Holdings silent for well over their usual interval are treated as paused and left out.
         </div>
+      </div>
+    </div>
+  );
+}
+
+function HoldingDates({ f, calendar, base, mode }: {
+  f: HoldingForecast;
+  calendar: Fetch<Calendar> | undefined;
+  base: string;
+  mode: "gross" | "net";
+}) {
+  const isUS = f.isin.toUpperCase().startsWith("US");
+  const cal = calendar?.state === "ok" ? calendar.data.rows : [];
+  const announced = (ex: string | null, pay: string | null) => {
+    const r = cal.find((c) =>
+      (ex && c.ex && Math.abs(daysBetween(c.ex, ex)) <= 3) || (pay && c.pay && Math.abs(daysBetween(c.pay, pay)) <= 3));
+    return r?.declared ?? null;
+  };
+  const announcementCell = (ex: string | null, pay: string | null) => {
+    if (!isUS) return <span title="Not published for non-US listings by any free source">n/a</span>;
+    if (calendar?.state === "loading") return "…";
+    const d = announced(ex, pay);
+    return d ? fmtDay(d) : "—";
+  };
+  const amt = (p: Payment) => (mode === "gross" ? p.gross : p.net);
+  const past = [...f.past].reverse().slice(0, 12);
+  const box: React.CSSProperties = { padding: "12px 16px", background: "#fffdf7", borderTop: "1px solid #f3f4f6" };
+  const h: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: ".05em", margin: "4px 0 6px" };
+
+  return (
+    <div style={box}>
+      <div style={h}>Upcoming</div>
+      <div className="tbl-x"><table>
+        <thead><tr>
+          <th>Announcement</th><th>Ex-date</th><th>Pay date</th>
+          <th style={{ textAlign: "right" }}>Per share</th>
+          <th style={{ textAlign: "right" }}>Amount ({mode})</th>
+          <th></th>
+        </tr></thead>
+        <tbody>
+          {f.payments.length === 0 && <tr><td colSpan={6} style={{ color: "#9ca3af" }}>Nothing projected.</td></tr>}
+          {f.payments.slice(0, 6).map((p, i) => (
+            <tr key={p.pay + i}>
+              <td style={{ color: "#6b7280" }}>{announcementCell(p.ex, p.pay)}</td>
+              <td>{p.ex ? `${p.exEstimated ? "~" : ""}${fmtDay(p.ex)}` : "—"}</td>
+              <td style={{ fontWeight: 600 }}>{p.declared ? "" : "~"}{fmtDay(p.pay)}</td>
+              <td style={{ textAlign: "right" }}>{fmtNum(p.perShare, 4)} {p.ccy}</td>
+              <td style={{ textAlign: "right", fontWeight: 600 }}>{fmtCcy(amt(p), base)}</td>
+              <td>{p.declared
+                ? <span className="pill pill-g" style={{ fontSize: 10 }}>declared</span>
+                : <span className="pill pill-a" style={{ fontSize: 10 }}>estimated</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+
+      <div style={{ ...h, marginTop: 14 }}>Received</div>
+      <div className="tbl-x"><table>
+        <thead><tr>
+          <th>Announcement</th><th>Ex-date</th><th>Pay date</th>
+          <th style={{ textAlign: "right" }}>Per share</th>
+          <th style={{ textAlign: "right" }}>Gross ({base})</th>
+        </tr></thead>
+        <tbody>
+          {past.length === 0 && <tr><td colSpan={5} style={{ color: "#9ca3af" }}>No payments in your statements yet.</td></tr>}
+          {past.map((p) => (
+            <tr key={p.pay}>
+              <td style={{ color: "#6b7280" }}>{announcementCell(p.ex, p.pay)}</td>
+              <td>{fmtDay(p.ex)}</td>
+              <td style={{ fontWeight: 600 }}>{fmtDay(p.pay)}</td>
+              <td style={{ textAlign: "right" }}>{p.perShare != null ? `${fmtNum(p.perShare, 4)} ${p.ccy}` : "—"}</td>
+              <td style={{ textAlign: "right" }} className={p.gross < 0 ? "neg" : undefined}>{fmtCcy(p.gross, base)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+
+      <div style={{ fontSize: 10.5, color: "#9ca3af", marginTop: 10, lineHeight: 1.5 }}>
+        Pay dates come from IBKR. {f.lag != null ? `Usual ex→pay gap: ${f.lag} days. ` : ""}
+        Ex-dates: {f.past.some((p) => p.ex) ? "from IBKR's dividend accruals, or Yahoo where its amounts match yours" : "not available — add the Dividend Accruals sections to the Flex Query"}.
+        {" "}Announcement dates: {isUS ? "Nasdaq, US listing" : "not published by any free source for non-US listings"}.
+        {" "}~ = estimated.
       </div>
     </div>
   );

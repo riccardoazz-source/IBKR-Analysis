@@ -39,3 +39,4 @@ CREATE TABLE IF NOT EXISTS ibkr_exposure_overrides (
   exposure   text        NOT NULL,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- exposure may carry a subcategory, stored as "Category › Subcategory".

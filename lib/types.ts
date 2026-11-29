@@ -88,6 +88,26 @@ export interface CashByCcy {
   fxRate: number;
 }
 
+/**
+ * One dividend as IBKR accrues it: declared, past its ex-date, with the pay date
+ * known. From the Change in / Open Dividend Accruals sections of the Flex Query.
+ */
+export interface DividendAccrual {
+  symbol: string;
+  isin: string;
+  exDate: Date | null;
+  payDate: Date | null;
+  /** per share, in `currency` */
+  grossRate: number;
+  quantity: number;
+  /** total for `quantity` shares, in `currency` */
+  grossAmount: number;
+  currency: string;
+  fxRate: number;
+  /** still unpaid at the end of the statement */
+  open: boolean;
+}
+
 export interface ParsedData {
   account: AccountInfo;
   nav: NAVSummary;
@@ -100,6 +120,7 @@ export interface ParsedData {
   accountTransferTotal: number;
   dividends: CashTxn[];
   withholding: CashTxn[];
+  dividendAccruals: DividendAccrual[];
   deposits: CashTxn[];
 }
 

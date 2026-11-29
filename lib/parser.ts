@@ -1,4 +1,4 @@
-import type { ParsedData, Position, CashTxn, Trade, Transfer, DailyNavPoint, NAVSummary, AccountInfo, CashByCcy } from "./types";
+import type { ParsedData, Position, CashTxn, Trade, Transfer, DailyNavPoint, NAVSummary, AccountInfo, CashByCcy, DividendAccrual } from "./types";
 
 export function parseIBDate(s: string | null | undefined): Date | null {
   if (!s) return null;
@@ -278,6 +278,40 @@ function parseStatements(all: Element[]): ParsedData {
     )
     .filter((t) => t.symbol);
 
+  // Dividend accruals give each dividend's ex-date and pay date, which the cash
+  // transaction alone doesn't. Optional sections: empty when the query lacks them.
+  // A dividend shows up once per statement it was accrued in (and again as a
+  // reversal when paid), so keep one row per symbol and ex-date; "open" means
+  // still unpaid in the last statement.
+  const accrualMap = new Map<string, DividendAccrual>();
+  all.forEach((s) => {
+    const isLast = s === last;
+    s.querySelectorAll("ChangeInDividendAccrual, OpenDividendAccrual").forEach((el) => {
+      const grossRate = parseFloat(el.getAttribute("grossRate") || "0");
+      const exDate = parseIBDate(el.getAttribute("exDate"));
+      const symbol = el.getAttribute("symbol") || "";
+      if (!symbol || !exDate || !(grossRate > 0)) return;
+      const key = `${symbol}|${+exDate}`;
+      const open = isLast && el.tagName === "OpenDividendAccrual";
+      const prev = accrualMap.get(key);
+      const grossAmount = parseFloat(el.getAttribute("grossAmount") || "0");
+      if (prev) { prev.open ||= open; if (!(prev.grossAmount > 0) && grossAmount > 0) prev.grossAmount = grossAmount; return; }
+      accrualMap.set(key, {
+        symbol,
+        isin: el.getAttribute("isin") || "",
+        exDate,
+        payDate: parseIBDate(el.getAttribute("payDate")),
+        grossRate,
+        quantity: parseFloat(el.getAttribute("quantity") || "0"),
+        grossAmount: Math.abs(grossAmount),
+        currency: el.getAttribute("currency") || "",
+        fxRate: parseFloat(el.getAttribute("fxRateToBase") || "1"),
+        open,
+      });
+    });
+  });
+  const dividendAccruals = [...accrualMap.values()].sort((a, b) => +(a.exDate || 0) - +(b.exDate || 0));
+
   const dividends = cashTxns.filter(
     (t) => t.type === "Dividends" || t.type === "Payment In Lieu Of Dividends"
   );
@@ -294,6 +328,7 @@ function parseStatements(all: Element[]): ParsedData {
     accountTransferTotal,
     dividends,
     withholding: cashTxns.filter((t) => t.type === "Withholding Tax"),
+    dividendAccruals,
     deposits: cashTxns.filter((t) => t.type === "Deposits/Withdrawals"),
   };
 }
@@ -362,6 +397,7 @@ function combineAccounts(parts: ParsedData[]): ParsedData {
     accountTransferTotal: parts.reduce((s, p) => s + p.accountTransferTotal, 0),
     dividends: flat(parts, (p) => p.dividends),
     withholding: flat(parts, (p) => p.withholding),
+    dividendAccruals: flat(parts, (p) => p.dividendAccruals),
     deposits: flat(parts, (p) => p.deposits),
   };
 }

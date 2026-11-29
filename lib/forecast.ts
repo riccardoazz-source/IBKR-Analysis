@@ -103,3 +103,53 @@ export function projectDividends(events: DivEvent[], today: string, horizonEnd: 
 
 /** "2026-03" for a date. */
 export const monthKey = (date: string) => date.slice(0, 7);
+
+export const daysBetween = (from: string, to: string) => Math.round((toUtc(to) - toUtc(from)) / DAY);
+
+export const periodDays = (f: Frequency) => PERIOD_DAYS[f];
+
+/**
+ * Which history the projection should follow. IBKR's own payments win whenever
+ * there are two or more in the last ~13 months: they are what the account
+ * actually receives, whereas Yahoo can resolve to a different listing or a
+ * look-alike fund (a US JEPQ for a UCITS one) with other amounts and dates.
+ * Yahoo leads only for holdings too new to have paid yet.
+ */
+export function chooseSource(ibkrRecent: number, yahooRecent: number): "ibkr" | "yahoo" | null {
+  if (ibkrRecent >= 2) return "ibkr";
+  if (yahooRecent >= 1) return "yahoo";
+  if (ibkrRecent >= 1) return "ibkr";
+  return null;
+}
+
+/** Median ex→pay lag in days, from known pairs; null when there are none. */
+export function medianLag(pairs: { ex: string; pay: string }[]): number | null {
+  const lags = pairs.map((p) => daysBetween(p.ex, p.pay)).filter((d) => d >= 0 && d <= 90);
+  return lags.length ? Math.round(median(lags)) : null;
+}
+
+/** The latest ex-date on or before a pay date, within `maxDays`. */
+export function matchExDate(payDate: string, exDates: string[], maxDays = 45): string | null {
+  let best: string | null = null;
+  for (const ex of exDates) {
+    const d = daysBetween(ex, payDate);
+    if (d >= 0 && d <= maxDays && (!best || ex > best)) best = ex;
+  }
+  return best;
+}
+
+/**
+ * Whether two per-share series (already in one currency) describe the same
+ * payout: medians within a third of each other. Used to decide if another
+ * source's dates can be trusted for a holding.
+ */
+export function amountsConsistent(a: number[], b: number[]): boolean {
+  if (!a.length || !b.length) return false;
+  const r = median(a) / median(b);
+  return r > 0.75 && r < 1.33;
+}
+
+/** Drop projected dates that fall within `window` days of an already declared one. */
+export function dropNearDeclared(projected: string[], declared: string[], window: number): string[] {
+  return projected.filter((p) => !declared.some((d) => Math.abs(daysBetween(d, p)) <= window));
+}

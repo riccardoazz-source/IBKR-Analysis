@@ -86,6 +86,17 @@ export interface Classifiable {
 
 export type ExposureSource = "override" | "rule" | "fallback";
 
+// A stored exposure may carry a subcategory: "Crypto › Bitcoin".
+export const SUB_SEP = " › ";
+
+export function splitExposure(exposure: string): { parent: string; sub: string | null } {
+  const i = exposure.indexOf(SUB_SEP);
+  return i < 0 ? { parent: exposure, sub: null } : { parent: exposure.slice(0, i), sub: exposure.slice(i + SUB_SEP.length) || null };
+}
+
+export const joinExposure = (parent: string, sub: string | null | undefined) =>
+  sub && sub.trim() ? `${parent}${SUB_SEP}${sub.trim()}` : parent;
+
 export const exposureKey = (p: Classifiable) => (p.isin || p.symbol).toUpperCase();
 
 export function classify(p: Classifiable, overrides: Record<string, string> = {}): { exposure: string; source: ExposureSource } {

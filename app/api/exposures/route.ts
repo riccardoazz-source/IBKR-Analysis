@@ -25,8 +25,9 @@ export async function PUT(req: NextRequest) {
     const key = typeof body.key === "string" ? body.key.trim().toUpperCase() : "";
     const exposure = body.exposure == null ? null : String(body.exposure).trim();
     if (!key || key.length > 64) return NextResponse.json({ error: "Invalid key" }, { status: 400 });
-    if (exposure !== null && (!exposure || exposure.length > 60)) {
-      return NextResponse.json({ error: "Exposure must be 1–60 characters" }, { status: 400 });
+    // "Category › Subcategory": up to 60 characters each, plus the separator
+    if (exposure !== null && (!exposure || exposure.length > 125)) {
+      return NextResponse.json({ error: "Exposure must be 1–125 characters" }, { status: 400 });
     }
     await setExposureOverride(key, exposure);
     return NextResponse.json({ ok: true });
