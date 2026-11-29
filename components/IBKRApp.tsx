@@ -443,6 +443,28 @@ export default function IBKRApp() {
               ))}
             </select>
           )}
+          {(() => {
+            // How fresh the numbers are: the statement's last day, and when this
+            // portfolio was last saved (the daily IBKR sync, or an upload).
+            const to = parseIBDate(data.account.toDate);
+            if (!to) return null;
+            const ageDays = Math.floor((Date.now() - +to) / 86400000);
+            const synced = portfolios.find((p) => p.id === activePortfolioId)?.updated_at;
+            const syncedAt = synced ? new Date(synced) : null;
+            return (
+              <span
+                title={syncedAt ? `Last synced ${syncedAt.toLocaleString("en-GB")}` : undefined}
+                style={{ fontSize: 11, color: ageDays > 4 ? "#b45309" : "#6b7280", whiteSpace: "nowrap" }}
+              >
+                Data as of <strong>{to.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" })}</strong>
+                {syncedAt && (
+                  <span style={{ color: "#9ca3af" }}>
+                    {" · synced "}{syncedAt.toLocaleDateString("en-GB", { day: "2-digit", month: "short" })} {syncedAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
+                  </span>
+                )}
+              </span>
+            );
+          })()}
           {!dbOk && <span className="pill pill-r" style={{ fontSize: 10 }}>DB ✗</span>}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
