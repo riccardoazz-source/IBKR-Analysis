@@ -14,16 +14,19 @@ export const BENCH = [
 export const CSS = `
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 html{overflow-x:hidden;-webkit-text-size-adjust:100%;text-size-adjust:100%;}
-body{overflow-x:hidden;max-width:100vw;font-family:Calibri,'Trebuchet MS',Arial,sans-serif;}
+/* overflow-x stays on html only: on body as well it makes body its own scroll
+   container, and position:sticky (header, tab bar) silently stops sticking */
+body{max-width:100vw;font-family:Calibri,'Trebuchet MS',Arial,sans-serif;}
 *{font-family:Calibri,'Trebuchet MS',Arial,sans-serif;}
 ::-webkit-scrollbar{width:4px;height:4px;}
 ::-webkit-scrollbar-thumb{background:#d1d5db;border-radius:2px;}
 .pos{color:#16a34a!important;}
 .neg{color:#dc2626!important;}
 .muted{color:#9ca3af!important;}
-.card{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.05);min-width:0;}
+.card{background:#fff;border:1px solid #e8eaef;border-radius:12px;padding:16px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 1px 3px rgba(16,24,40,.05);min-width:0;}
 table{border-collapse:collapse;width:100%;}
-thead th{font-weight:700;color:#6b7280;text-transform:uppercase;font-size:10px;letter-spacing:.06em;padding:8px 10px;border-bottom:2px solid #f3f4f6;text-align:left;white-space:nowrap;background:#fafafa;}
+thead th{font-weight:700;color:#6b7280;text-transform:uppercase;font-size:10px;letter-spacing:.06em;padding:8px 10px;border-bottom:1px solid #eceef2;text-align:left;white-space:nowrap;background:#f8f9fb;}
+thead th:first-child{border-top-left-radius:8px;}thead th:last-child{border-top-right-radius:8px;}
 tbody td{padding:8px 10px;border-bottom:1px solid #f3f4f6;font-size:13px;font-variant-numeric:tabular-nums;color:#374151;white-space:nowrap;}
 tbody tr:last-child td{border-bottom:none;}
 tbody tr:hover td{background:#f9fafb;}
@@ -43,12 +46,24 @@ tfoot td{padding:8px 10px;font-size:13px;font-variant-numeric:tabular-nums;borde
 .search-box{width:100%;padding:7px 12px;border:1px solid #e5e7eb;border-radius:7px;font-size:13px;outline:none;font-family:inherit;margin-bottom:12px;}
 .search-box:focus{border-color:#2563eb;}
 .tbl-x{overflow-x:auto;-webkit-overflow-scrolling:touch;}
+.app-root{background:#f4f5f7;}
+.app-wrap{max-width:1360px;margin-left:auto;margin-right:auto;}
+.app-header{background:#fff;border-bottom:1px solid #eceef2;position:sticky;top:0;z-index:100;}
+.app-header-row{padding:8px 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;}
+.app-tabs{background:#fff;border-bottom:1px solid #e5e7eb;position:sticky;top:var(--hdr-h,52px);z-index:99;box-shadow:0 1px 3px rgba(16,24,40,.05);}
+.app-tabs-scroll{display:flex;overflow-x:auto;padding:0 8px;scrollbar-width:none;}
+.app-tabs-scroll::-webkit-scrollbar{display:none;}
+.tab-btn{background:none;border:none;border-bottom:2px solid transparent;color:#6b7280;font-size:13px;font-weight:500;padding:11px 12px;cursor:pointer;font-family:inherit;white-space:nowrap;transition:color .15s,border-color .15s;}
+.tab-btn:hover{color:#111827;}
+.tab-btn.act{color:#2563eb;border-bottom-color:#2563eb;font-weight:700;}
+.btn-s{transition:background .15s,border-color .15s;}
+.btn-p{transition:background .15s;}
 .tbl-compact thead th{padding:5px 8px;}
 .tbl-compact tbody td,.tbl-compact tfoot td{padding:4px 8px;font-size:12.5px;}
 .g3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
 .g4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;}
-.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
-.g-main{display:grid;grid-template-columns:2fr 1fr;gap:12px;}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start;}
+.g-main{display:grid;grid-template-columns:2fr 1fr;gap:12px;align-items:start;}
 @media(max-width:640px){
   .g3{grid-template-columns:1fr 1fr;}
   .g3>:last-child:nth-child(odd){grid-column:span 2;}
@@ -57,8 +72,19 @@ tfoot td{padding:8px 10px;font-size:13px;font-variant-numeric:tabular-nums;borde
   .g2{grid-template-columns:1fr;}
   .g-main{grid-template-columns:1fr;}
   .content-pad{padding:10px!important;}
-  .tab-btn{font-size:11px!important;padding:9px 10px!important;}
-  .card{padding:12px;}
+  .tab-btn{font-size:12.5px;padding:10px 10px;}
+  /* phone: the header scrolls away, the tab bar stays; a fade hints at more tabs */
+  .app-header{position:relative;}
+  .app-tabs{top:0;}
+  .app-tabs::after{content:"";position:absolute;right:0;top:0;bottom:1px;width:28px;pointer-events:none;background:linear-gradient(90deg,rgba(255,255,255,0),#fff);}
+  .app-header-row{padding:8px 12px;}
+  .hdr-synced{display:none;}
+  .hdr-nav{font-size:15px!important;}
+  thead th{padding:7px 8px;}
+  tbody td,tfoot td{padding:7px 8px;font-size:12.5px;}
+  .tbl-compact tbody td,.tbl-compact tfoot td{padding:4px 7px;}
+  .card{padding:12px;border-radius:11px;}
+  .stat-card{padding:10px 12px!important;}
   .stat-val-lg{font-size:18px!important;}
   .stat-val-md{font-size:15px!important;}
 }

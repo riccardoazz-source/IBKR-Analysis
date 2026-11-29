@@ -116,7 +116,7 @@ export default function CashTab({ data }: { data: ParsedData }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div className="g3">
-        <Stat label="Available Cash" value={fmtCcy(availableCash, account.currency)} sub={availableSub} size="lg" color={availableCash > 0 ? "#16a34a" : "#9ca3af"} />
+        <Stat label="Available Cash" value={fmtCcy(availableCash, account.currency)} sub={availableSub} size="lg" color={availableCash > 0 ? "#16a34a" : availableCash < 0 ? "#dc2626" : "#9ca3af"} />
         <Stat label="Net Cash In / Out" value={fmtCcy(totalNetCash, account.currency)} sub={`${deposits.filter((d) => d.amount > 0).length} deposits · ${deposits.filter((d) => d.amount < 0).length} withdrawals · ${(transfers || []).length} transfers`} />
         <Stat label="Capital Base" value={fmtCcy(capitalBase, account.currency)} sub="starting NAV + all cash in" />
       </div>

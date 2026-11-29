@@ -257,7 +257,7 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
               <tbody>
                 {filteredByMonth.map((m) => (
                   <Fragment key={m.key}>
-                  <tr id={`div-month-${m.key}`} onClick={() => toggleMonth(m.key)} style={{ cursor: "pointer", scrollMarginTop: 70, background: openMonth === m.key ? "#f0fdf4" : undefined }}>
+                  <tr id={`div-month-${m.key}`} onClick={() => toggleMonth(m.key)} style={{ cursor: "pointer", scrollMarginTop: 120, background: openMonth === m.key ? "#f0fdf4" : undefined }}>
                     <td style={{ fontWeight: 600 }}>
                       <span style={{ color: "#9ca3af", marginRight: 4, fontSize: 10 }}>{openMonth === m.key ? "▾" : "▸"}</span>
                       {m.label}

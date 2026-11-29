@@ -8,7 +8,7 @@ interface StatProps {
 
 export default function Stat({ label, value, sub, color, size = "md" }: StatProps) {
   return (
-    <div className="card">
+    <div className="card stat-card">
       <div style={{ fontSize: 10, color: "#9ca3af", letterSpacing: ".06em", marginBottom: 6, textTransform: "uppercase", fontWeight: 700 }}>
         {label}
       </div>

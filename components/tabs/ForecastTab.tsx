@@ -374,7 +374,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
         const recTotal = received.reduce((s, r) => s + (mode === "gross" ? r.gross : r.net), 0);
         const expTotal = expected.reduce((s, p) => s + amt(p), 0);
         return (
-          <div className="card" id="forecast-month" style={{ scrollMarginTop: 70 }}>
+          <div className="card" id="forecast-month" style={{ scrollMarginTop: 120 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
               <div className="st" style={{ marginBottom: 0 }}>{label} · {fmtCcy(recTotal + expTotal, base)} {mode}</div>
               <button className="btn-s" onClick={() => setOpenMonth(null)}>Close</button>

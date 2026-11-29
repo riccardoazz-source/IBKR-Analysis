@@ -320,6 +320,23 @@ export default function IBKRApp() {
     return { portIrr: r, irrNote: r == null ? "XIRR did not converge" : "" };
   }, [data]);
 
+  /* ── Layout: sticky tab bar under the header, active tab kept in view ── */
+  const rootRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  useEffect(() => {
+    const h = headerRef.current, root = rootRef.current;
+    if (!h || !root) return;
+    const set = () => root.style.setProperty("--hdr-h", `${h.offsetHeight}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(h);
+    return () => ro.disconnect();
+  }, [data]);
+  useEffect(() => {
+    tabRefs.current[tab]?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  }, [tab]);
+
   /* ── Loading ── */
   if (initLoading) return (
     <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#f8f9fa" }}>
@@ -413,12 +430,13 @@ export default function IBKRApp() {
   const activePortfolioName = portfolios.find((p) => p.id === activePortfolioId)?.name || data.account.alias || data.account.name || data.account.id;
 
   return (
-    <div style={{ background: "#f3f4f6", color: "#374151", minHeight: "100vh" }}>
+    <div className="app-root" ref={rootRef} style={{ color: "#374151", minHeight: "100vh" }}>
       <style>{CSS}</style>
       <input ref={uploadRef} type="file" accept=".xml" style={{ display: "none" }} onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
 
       {/* Header */}
-      <div style={{ background: "#fff", borderBottom: "1px solid #e5e7eb", padding: "8px 14px", display: "flex", alignItems: "center", justifyContent: "space-between", position: "sticky", top: 0, zIndex: 100, boxShadow: "0 1px 3px rgba(0,0,0,.06)", flexWrap: "wrap", gap: 6 }}>
+      <div className="app-header" ref={headerRef}>
+       <div className="app-wrap app-header-row">
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <span style={{ fontWeight: 700, fontSize: 15, color: "#111827" }}>IBKR</span>
           <button
@@ -453,12 +471,13 @@ export default function IBKRApp() {
             const syncedAt = synced ? new Date(synced) : null;
             return (
               <span
+                className="hdr-asof"
                 title={syncedAt ? `Last synced ${syncedAt.toLocaleString("en-GB")}` : undefined}
                 style={{ fontSize: 11, color: ageDays > 4 ? "#b45309" : "#6b7280", whiteSpace: "nowrap" }}
               >
                 Data as of <strong>{to.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" })}</strong>
                 {syncedAt && (
-                  <span style={{ color: "#9ca3af" }}>
+                  <span className="hdr-synced" style={{ color: "#9ca3af" }}>
                     {" · synced "}{syncedAt.toLocaleDateString("en-GB", { day: "2-digit", month: "short" })} {syncedAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
                   </span>
                 )}
@@ -469,7 +488,7 @@ export default function IBKRApp() {
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div style={{ textAlign: "right" }}>
-            <div style={{ fontSize: 16, fontWeight: 700, color: "#111827" }}>{fmtCcy(data.nav.endingValue, data.account.currency)}</div>
+            <div className="hdr-nav" style={{ fontSize: 16, fontWeight: 700, color: "#111827" }}>{fmtCcy(data.nav.endingValue, data.account.currency)}</div>
             <div style={{ fontSize: 9, color: "#9ca3af", textTransform: "uppercase", letterSpacing: ".06em" }}>NAV</div>
           </div>
           <div style={{ textAlign: "right" }}>
@@ -481,8 +500,9 @@ export default function IBKRApp() {
               {refreshing ? "⟳ …" : "⟳ IBKR"}
             </button>
           )}
-          <button className="btn-p" style={{ fontSize: 12, padding: "5px 12px" }} onClick={() => uploadRef.current?.click()}>📤</button>
+          <button className="btn-p" style={{ fontSize: 12, padding: "5px 12px" }} onClick={() => uploadRef.current?.click()} title="Upload a Flex XML">📤</button>
         </div>
+       </div>
       </div>
 
       {/* Portfolio switcher panel */}
@@ -522,16 +542,18 @@ export default function IBKRApp() {
       )}
 
       {/* Tabs */}
-      <div style={{ background: "#fff", borderBottom: "1px solid #e5e7eb", padding: "0 8px", display: "flex", overflowX: "auto" }}>
-        {TABS.map((t) => (
-          <button key={t} onClick={() => setTab(t)} className="tab-btn" style={{ background: "none", border: "none", borderBottom: tab === t ? "2px solid #2563eb" : "2px solid transparent", color: tab === t ? "#2563eb" : "#6b7280", fontSize: 13, fontWeight: tab === t ? 700 : 400, padding: "10px 12px", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>
-            {TAB_LABELS[t]}
-          </button>
-        ))}
+      <div className="app-tabs">
+        <div className="app-wrap app-tabs-scroll">
+          {TABS.map((t) => (
+            <button key={t} ref={(el) => { tabRefs.current[t] = el; }} onClick={() => setTab(t)} className={`tab-btn${tab === t ? " act" : ""}`}>
+              {TAB_LABELS[t]}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Content */}
-      <div className="content-pad" style={{ padding: 16 }}>
+      <div className="content-pad app-wrap" style={{ padding: 16 }}>
         {tab === "overview"      && <OverviewTab data={data} />}
         {tab === "irr"           && <IRRTab data={data} portIrr={portIrr} irrNote={irrNote} />}
         {tab === "cash"          && <CashTab data={data} />}
