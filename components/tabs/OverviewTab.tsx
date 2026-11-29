@@ -70,7 +70,7 @@ export default function OverviewTab({ data }: { data: ParsedData; benchmarks?: B
       <div className="g-main">
         <div className="card">
           <div className="st">Holdings · {positions.length} positions</div>
-          <div className="tbl-x"><table>
+          <div className="tbl-x"><table className="stack-sm">
             <thead>
               <tr>
                 <th>Symbol</th><th>Type</th>

@@ -339,7 +339,7 @@ export default function BenchmarksTab({ data, benchmarks, setBenchmarks }: Props
             </div>
             <span style={{ fontSize: 11, color: "#9ca3af" }}>Period: {period}</span>
           </div>
-          <div className="tbl-x"><table>
+          <div className="tbl-x"><table className="stack-sm">
             <thead>
               <tr>
                 <th>Instrument</th>

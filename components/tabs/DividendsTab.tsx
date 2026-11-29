@@ -243,7 +243,7 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
 
           <div className="card">
             <div className="st">Monthly summary</div>
-            <div className="tbl-x"><table>
+            <div className="tbl-x"><table className="stack-sm">
               <thead>
                 <tr>
                   <th>Month</th>
@@ -533,7 +533,7 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                         )}
 
                         {/* 5. Payments table */}
-                        <div style={{ marginTop: 14 }} className="tbl-x"><table>
+                        <div style={{ marginTop: 14 }} className="tbl-x"><table className="stack-sm">
                           <thead>
                             <tr>
                               <th>Date</th>

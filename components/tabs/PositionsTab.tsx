@@ -45,7 +45,7 @@ export default function PositionsTab({ data }: { data: ParsedData }) {
         )}
       </div>
       <div style={{ overflowX: "auto" }}>
-        <table>
+        <table className="stack-sm">
           <thead>
             <tr>
               <TH k="symbol" label="Symbol" a="left" />

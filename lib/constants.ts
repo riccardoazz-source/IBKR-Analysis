@@ -83,6 +83,24 @@ tfoot td{padding:8px 10px;font-size:13px;font-variant-numeric:tabular-nums;borde
   thead th{padding:7px 8px;}
   tbody td,tfoot td{padding:7px 8px;font-size:12.5px;}
   .tbl-compact tbody td,.tbl-compact tfoot td{padding:4px 7px;}
+  /* Wide tables become cards: first cell is the title, the rest label/value pairs
+     in two columns (labels copied from the header by components/StackTables). */
+  table.stack-sm,table.stack-sm>tbody,table.stack-sm>tfoot{display:block;width:100%;}
+  table.stack-sm>thead{display:none;}
+  table.stack-sm>tbody>tr,table.stack-sm>tfoot>tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1px 14px;padding:8px 4px;border-bottom:1px solid #eceef2;}
+  table.stack-sm>tfoot>tr{background:#f8f9fb;border-top:1px solid #e5e7eb;border-radius:8px;}
+  table.stack-sm>tbody>tr>td,table.stack-sm>tfoot>tr>td{display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:2px 0!important;border:none!important;background:none!important;white-space:normal;text-align:right!important;min-width:0;font-size:12.5px;}
+  table.stack-sm>tbody>tr>td::before,table.stack-sm>tfoot>tr>td::before{content:attr(data-label);flex-shrink:1;min-width:0;color:#9ca3af;font-size:9.5px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;}
+  table.stack-sm>tbody>tr>td:first-child,table.stack-sm>tfoot>tr>td:first-child{grid-column:1/-1;justify-content:flex-start;text-align:left!important;font-size:14px;padding-bottom:3px!important;}
+  table.stack-sm>tbody>tr>td:first-child::before,table.stack-sm>tfoot>tr>td:first-child::before,
+  table.stack-sm>tbody>tr>td[data-label=""]::before,table.stack-sm>tfoot>tr>td[data-label=""]::before{display:none;}
+  table.stack-sm>tbody>tr>td[colspan]:not([colspan="1"]){grid-column:1/-1;display:block;}
+  table.stack-sm>tbody>tr>td:empty,table.stack-sm>tfoot>tr>td:empty{display:none;}
+  table.stack-sm>tbody>tr:hover>td{background:none!important;}
+  /* sortable tables keep their headers, as a row of tappable chips */
+  table.stack-sort>thead{display:block;}
+  table.stack-sort>thead>tr{display:flex;flex-wrap:wrap;gap:4px;padding-bottom:6px;}
+  table.stack-sort>thead>tr>th{border:1px solid #e5e7eb!important;border-radius:999px;padding:3px 8px!important;font-size:9.5px;background:#fff;}
   .card{padding:12px;border-radius:11px;}
   .stat-card{padding:10px 12px!important;}
   .stat-val-lg{font-size:18px!important;}

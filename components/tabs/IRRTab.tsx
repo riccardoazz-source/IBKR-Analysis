@@ -127,7 +127,7 @@ function StockDetail({ symbol, isin, currency, trades, to }: {
       {symbolTrades.length > 0 && (
         <div style={{ marginTop: 12 }}>
           <div style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: ".05em", marginBottom: 6 }}>Trades</div>
-          <div className="tbl-x"><table>
+          <div className="tbl-x"><table className="stack-sm">
             <thead><tr>
               <th>Date</th><th>B/S</th>
               <th style={{ textAlign: "right" }}>Qty</th>
@@ -325,7 +325,7 @@ export default function IRRTab({ data, portIrr, irrNote }: Props) {
           </div>
         </div>
         <div className="tbl-x">
-          <table>
+          <table className="stack-sm stack-sort">
             <thead>
               <tr>
                 <SH k="symbol" label="Symbol" a="left" />
@@ -429,7 +429,7 @@ export default function IRRTab({ data, portIrr, irrNote }: Props) {
         <div className="card">
           <div className="st" style={{ marginBottom: 10 }}>Closed positions · {closedRows.length} {closedRows.length === 1 ? "symbol" : "symbols"}</div>
           <div className="tbl-x">
-            <table>
+            <table className="stack-sm">
               <thead>
                 <tr>
                   <th style={{ textAlign: "left" }}>Symbol</th>
@@ -478,7 +478,7 @@ export default function IRRTab({ data, portIrr, irrNote }: Props) {
                           <PinnedPanel>
                           <div style={{ padding: "12px 16px", background: "#f9fafb", borderTop: "1px solid #f3f4f6" }}>
                             <div style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: ".05em", marginBottom: 6 }}>Trades</div>
-                            <div className="tbl-x"><table>
+                            <div className="tbl-x"><table className="stack-sm">
                               <thead><tr>
                                 <th>Date</th><th>B/S</th>
                                 <th style={{ textAlign: "right" }}>Qty</th>

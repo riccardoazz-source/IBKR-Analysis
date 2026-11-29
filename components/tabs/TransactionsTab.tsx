@@ -77,7 +77,7 @@ export default function TransactionsTab({ data }: { data: ParsedData }) {
               {symbolsWithPnl.length > 0 && (
                 <div className="card">
                   <div className="st">Realized P&L by symbol</div>
-                  <div className="tbl-x"><table>
+                  <div className="tbl-x"><table className="stack-sm">
                     <thead><tr><th style={{ textAlign: "left" }}>Symbol</th><th style={{ textAlign: "left" }}>Description</th><th style={{ textAlign: "right" }}># Trades</th><th style={{ textAlign: "right" }}>W/L</th><th style={{ textAlign: "right" }}>Realized ({account.currency})</th><th style={{ textAlign: "center" }}>Result</th></tr></thead>
                     <tbody>
                       {symbolsWithPnl.map((r) => (
@@ -100,7 +100,7 @@ export default function TransactionsTab({ data }: { data: ParsedData }) {
                 <div className="st">All trades · {trades.length}</div>
                 <input className="search-box" placeholder="Search symbol, BUY/SELL…" value={tradeQ} onChange={(e) => setTradeQ(e.target.value)} />
                 <div style={{ overflowX: "auto" }}>
-                  <table>
+                  <table className="stack-sm">
                     <thead><tr><th>Date</th><th style={{ textAlign: "left" }}>Symbol</th><th style={{ textAlign: "left" }}>B/S</th><th style={{ textAlign: "right" }}>Qty</th><th style={{ textAlign: "right" }}>Price</th><th style={{ textAlign: "right" }}>Proceeds</th><th style={{ textAlign: "right" }}>Commission</th><th style={{ textAlign: "right" }}>Realized P&L</th><th>CCY</th></tr></thead>
                     <tbody>
                       {filteredTrades.map((t, i) => (
@@ -134,7 +134,7 @@ export default function TransactionsTab({ data }: { data: ParsedData }) {
           </div>
           <input className="search-box" placeholder="Search symbol, type, description…" value={cashQ} onChange={(e) => setCashQ(e.target.value)} />
           <div style={{ overflowX: "auto" }}>
-            <table>
+            <table className="stack-sm">
               <thead><tr><th>Date</th><th style={{ textAlign: "left" }}>Type</th><th style={{ textAlign: "left" }}>Symbol</th><th style={{ textAlign: "left" }}>Description</th><th style={{ textAlign: "right" }}>Amount</th><th>CCY</th><th style={{ textAlign: "right" }}>In {account.currency}</th></tr></thead>
               <tbody>
                 {filteredCash.map((t, i) => (

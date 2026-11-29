@@ -389,11 +389,11 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
             <div style={{ fontSize: 11, fontWeight: 700, color: "#b45309", textTransform: "uppercase", letterSpacing: ".05em", margin: "14px 0 6px" }}>
               Expected · {fmtCcy(expTotal, base)}
             </div>
-            <div className="tbl-x"><table className="tbl-compact">
+            <div className="tbl-x"><table className="tbl-compact stack-sm">
               <thead><tr>
                 <th>Pay date</th><th>Symbol</th><th>Ex-date</th>
                 <th style={{ textAlign: "right" }}>Per share × shares</th>
-                <th style={{ textAlign: "right" }}>Amount ({mode})</th>
+                <th style={{ textAlign: "right" }}>Amount</th>
                 <th></th>
               </tr></thead>
               <tbody>
@@ -430,7 +430,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
         <div className="tbl-x"><table>
           <thead><tr>
             <th>Pay date</th><th>Symbol</th><th>Ex-date</th>
-            <th style={{ textAlign: "right" }}>Amount ({mode})</th>
+            <th style={{ textAlign: "right" }}>Amount</th>
           </tr></thead>
           <tbody>
             {upcoming.length === 0 && (
@@ -459,7 +459,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
 
       <div className="card">
         <div className="st">By holding · by next pay date · tap a row for its dates</div>
-        <div className="tbl-x"><table>
+        <div className="tbl-x"><table className="stack-sm">
           <thead><tr>
             <th>Symbol</th><th>Frequency</th>
             <th style={{ textAlign: "right" }}>Per share</th>
@@ -556,7 +556,7 @@ function HoldingDates({ f, calendar, base, mode }: {
   return (
     <div style={box}>
       <div style={h}>Upcoming</div>
-      <div className="tbl-x"><table className="tbl-compact">
+      <div className="tbl-x"><table className="tbl-compact stack-sm">
         <thead><tr>
           <th>Announcement</th><th>Ex-date</th><th>Pay date</th>
           <th style={{ textAlign: "right" }}>Per share</th>
@@ -579,7 +579,7 @@ function HoldingDates({ f, calendar, base, mode }: {
       </table></div>
 
       <div style={{ ...h, marginTop: 14 }}>Received</div>
-      <div className="tbl-x"><table className="tbl-compact">
+      <div className="tbl-x"><table className="tbl-compact stack-sm">
         <thead><tr>
           <th>Announcement</th><th>Ex-date</th><th>Pay date</th>
           <th style={{ textAlign: "right" }}>Per share</th>

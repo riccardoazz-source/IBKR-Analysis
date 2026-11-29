@@ -57,7 +57,7 @@ export default function MonthPayments({ rows, base, emptyText = "No payments rec
 }) {
   const tot = rows.reduce((s, r) => ({ gross: s.gross + r.gross, wht: s.wht + r.wht, net: s.net + r.net }), { gross: 0, wht: 0, net: 0 });
   return (
-    <div className="tbl-x"><table className="tbl-compact">
+    <div className="tbl-x"><table className="tbl-compact stack-sm">
       <thead><tr>
         <th>Pay date</th><th>Symbol</th>
         <th style={{ textAlign: "right" }}>Per share</th>

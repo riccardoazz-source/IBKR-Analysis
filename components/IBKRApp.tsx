@@ -12,6 +12,7 @@ import TransactionsTab from "@/components/tabs/TransactionsTab";
 import BenchmarksTab from "@/components/tabs/BenchmarksTab";
 import DividendsTab from "@/components/tabs/DividendsTab";
 import ForecastTab from "@/components/tabs/ForecastTab";
+import StackTables from "@/components/StackTables";
 import type { ParsedData, Benchmarks, StoredPortfolio } from "@/lib/types";
 
 const TABS = ["overview", "irr", "cash", "transactions", "benchmarks", "dividends", "forecast"] as const;
@@ -471,6 +472,7 @@ export default function IBKRApp() {
   return (
     <div className="app-root" ref={rootRef} style={{ color: "#374151", minHeight: "100vh" }}>
       <style>{CSS}</style>
+      <StackTables />
       <input ref={uploadRef} type="file" accept=".xml" style={{ display: "none" }} onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
 
       {/* Header */}
