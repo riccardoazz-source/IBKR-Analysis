@@ -240,7 +240,7 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div className={accruals.length ? "g5" : "g4"}>
+      <div className={accruals.length || Math.abs(data.nav.dividendAccruals || 0) > 0.005 ? "g5" : "g4"}>
         <Stat label={`Gross (${account.currency})`} value={fmtCcy(totalGrossEUR, account.currency)} color="#d97706" size="lg" />
         <Stat label="Withholding Tax" value={fmtCcy(totalWHEUR, account.currency)} color="#dc2626" />
         <Stat label="Net" value={fmtCcy(totalGrossEUR + totalWHEUR, account.currency)} color="#16a34a" />
@@ -248,6 +248,12 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
         {accruals.length > 0 && (
           <Stat label="Dividend accruals" value={fmtCcy(accruedNet, base)} color={ACCRUED}
             sub={`${accruals.length} declared, not paid yet`} />
+        )}
+        {/* No accrual rows in the query, but IBKR's NAV shows some: give the
+            figure, and say where the detail comes from. */}
+        {!accruals.length && Math.abs(data.nav.dividendAccruals || 0) > 0.005 && (
+          <Stat label="Dividend accruals" value={fmtCcy(data.nav.dividendAccruals, base)} color={ACCRUED}
+            sub="change in the period, from the NAV · add Open Dividend Accruals to the Flex Query for the list" />
         )}
       </div>
 

@@ -383,36 +383,67 @@ function parseStatements(all: Element[]): ParsedData {
   // Dividend accruals give each dividend's ex-date and pay date, which the cash
   // transaction alone doesn't. Optional sections: empty when the query lacks them.
   // A dividend shows up once per statement it was accrued in (and again as a
-  // reversal when paid), so keep one row per symbol and ex-date; "open" means
-  // still unpaid in the last statement.
+  // reversal when paid), so keep one row per symbol and ex-date. "Open" means
+  // still unpaid at the end: listed under Open Dividend Accruals in the last
+  // statement or, when the query lacks that section, posted under Change in
+  // Dividend Accruals and not yet reversed (the signed amounts don't net to 0).
   const accrualMap = new Map<string, DividendAccrual>();
+  const changeNet = new Map<string, { gross: number; tax: number }>();
+  const num = (el: Element, a: string) => parseFloat(el.getAttribute(a) || "0") || 0;
+  const hasOpenSection = !!last.querySelector("OpenDividendAccruals");
   all.forEach((s) => {
     const isLast = s === last;
     s.querySelectorAll("ChangeInDividendAccrual, OpenDividendAccrual").forEach((el) => {
-      const grossRate = parseFloat(el.getAttribute("grossRate") || "0");
       const exDate = parseIBDate(el.getAttribute("exDate"));
       const symbol = el.getAttribute("symbol") || "";
-      if (!symbol || !exDate || !(grossRate > 0)) return;
+      const grossAmount = num(el, "grossAmount");
+      const quantity = num(el, "quantity");
+      let grossRate = Math.abs(num(el, "grossRate"));
+      if (!(grossRate > 0) && quantity) grossRate = Math.abs(grossAmount / quantity);
+      if (!symbol || !exDate) return;
       const key = `${symbol}|${+exDate}`;
-      const open = isLast && el.tagName === "OpenDividendAccrual";
+      const isOpenRow = el.tagName === "OpenDividendAccrual";
+      if (!isOpenRow) {
+        const c = changeNet.get(key) ?? { gross: 0, tax: 0 };
+        c.gross += grossAmount;
+        c.tax += num(el, "tax");
+        changeNet.set(key, c);
+      }
+      const open = isLast && isOpenRow;
+      const tax = Math.abs(num(el, "tax"));
       const prev = accrualMap.get(key);
-      const grossAmount = parseFloat(el.getAttribute("grossAmount") || "0");
-      if (prev) { prev.open ||= open; if (!(prev.grossAmount > 0) && grossAmount > 0) prev.grossAmount = grossAmount; if (open) { const tx = Math.abs(parseFloat(el.getAttribute("tax") || "0") || 0); if (tx) prev.tax = tx; } return; }
+      if (prev) {
+        prev.open ||= open;
+        if (!(prev.grossAmount > 0) && grossAmount) prev.grossAmount = Math.abs(grossAmount);
+        if (!(prev.grossRate > 0) && grossRate > 0) prev.grossRate = grossRate;
+        if (!prev.payDate) prev.payDate = parseIBDate(el.getAttribute("payDate"));
+        if (open) { prev.grossAmount = Math.abs(grossAmount) || prev.grossAmount; prev.tax = tax; if (quantity) prev.quantity = Math.abs(quantity); }
+        return;
+      }
       accrualMap.set(key, {
         symbol,
         isin: el.getAttribute("isin") || "",
         exDate,
         payDate: parseIBDate(el.getAttribute("payDate")),
         grossRate,
-        quantity: parseFloat(el.getAttribute("quantity") || "0"),
+        quantity: Math.abs(quantity),
         grossAmount: Math.abs(grossAmount),
-        tax: Math.abs(parseFloat(el.getAttribute("tax") || "0") || 0),
+        tax,
         currency: el.getAttribute("currency") || "",
-        fxRate: parseFloat(el.getAttribute("fxRateToBase") || "1"),
+        fxRate: parseFloat(el.getAttribute("fxRateToBase") || "1") || 1,
         open,
       });
     });
   });
+  if (!hasOpenSection) {
+    changeNet.forEach((c, key) => {
+      const a = accrualMap.get(key);
+      if (!a || !(c.gross > 0.005)) return;
+      a.open = true;
+      a.grossAmount = c.gross;
+      a.tax = Math.abs(c.tax);
+    });
+  }
   const dividendAccruals = [...accrualMap.values()].sort((a, b) => +(a.exDate || 0) - +(b.exDate || 0));
 
   resolveCashFx(cashByCcy, cashBaseTotal, account.currency, last, positions, cashTxns, trades);
