@@ -45,6 +45,8 @@ interface Payment {
   gross: number;
   net: number;
   declared: boolean;
+  /** owed by its usual rhythm but not received yet: the date it was expected */
+  dueSince: string | null;
 }
 
 interface PastPayment {
@@ -74,6 +76,21 @@ const fmtDay = (s: string | null | undefined) =>
   s ? new Date(`${s}T12:00:00Z`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 const RECENT = 400;
 
+// Bring an opened month's payments into view, clear of the sticky header.
+function scrollToId(id: string) {
+  requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+}
+
+// declared: fixed by the payer · due: owed by its usual rhythm, not received yet
+// · estimated: projected from history.
+function statusPill(p: { declared: boolean; dueSince: string | null }) {
+  if (p.declared) return <span className="pill pill-g" style={{ fontSize: 10 }}>declared</span>;
+  if (p.dueSince) {
+    return <span className="pill pill-r" style={{ fontSize: 10 }} title={`Usually paid around ${fmtDay(p.dueSince)} — not in your statement yet`}>due</span>;
+  }
+  return <span className="pill pill-a" style={{ fontSize: 10 }}>estimated</span>;
+}
+
 async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
   const queue = [...items];
   await Promise.all(Array.from({ length: Math.min(n, queue.length) }, async () => {
@@ -91,13 +108,14 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
   // payment between the two isn't in the statement yet, so starting estimates
   // from the calendar date dropped it from both "received" and "expected".
   const today = reportDay < realToday ? reportDay : realToday;
-  const [year, setYear] = useState(thisYear);
+  const [year, setYear] = useState(thisYear + 1);
   const [mode, setMode] = useState<"gross" | "net">("net");
   const [yahoo, setYahoo] = useState<Record<string, Fetch<YahooHistory>>>({});
   const [calendars, setCalendars] = useState<Record<string, Fetch<Calendar>>>({});
   const [open, setOpen] = useState<string | null>(null);
   // Month opened under the chart: what was received in it and what is expected.
   const [openMonth, setOpenMonth] = useState<string | null>(null);
+  useEffect(() => { if (openMonth) scrollToId("forecast-month"); }, [openMonth]);
 
   const holdings: Holding[] = useMemo(() => {
     const m = new Map<string, Holding>();
@@ -205,7 +223,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
       const rate = fx[ccy] ?? 0;
 
       const make = (pay: string, ex: string | null, exEstimated: boolean, perShare: number, gross: number, declared: boolean, pccy = ccy): Payment =>
-        ({ symbol: h.symbol, pay, ex, exEstimated, perShare, ccy: pccy, gross, net: gross * (1 - whtRate), declared });
+        ({ symbol: h.symbol, pay, ex, exEstimated, perShare, ccy: pccy, gross, net: gross * (1 - whtRate), declared, dueSince: null });
 
       // Declared: IBKR accruals still unpaid, then (Yahoo-led holdings only) a
       // recent ex-date with no payment yet. Both outrank the projection nearby.
@@ -228,15 +246,24 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
         const ex = source === "yahoo" ? d : lag != null ? addDays(d, -lag) : null;
         return make(pay, ex, source !== "yahoo", projection.perShare, h.shares * projection.perShare * rate, false);
       });
+      // Late by its own rhythm and not in the statement: still owed, so it stays,
+      // dated tomorrow, unless a declared payment nearby already accounts for it.
+      if (source === "ibkr") {
+        projection.overdue.forEach((d) => {
+          const p = make(addDays(realToday, 1), lag != null ? addDays(d, -lag) : null, true, projection.perShare, h.shares * projection.perShare * rate, false);
+          p.dueSince = d;
+          projected.unshift(p);
+        });
+      }
       const window = projection.frequency ? periodDays(projection.frequency) / 2 : 15;
-      const keepPays = new Set(dropNearDeclared(projected.map((p) => p.pay), declared.map((d) => d.pay), window));
-      const payments = [...declared, ...projected.filter((p) => keepPays.has(p.pay))]
+      const keepPays = new Set(dropNearDeclared(projected.map((p) => p.dueSince ?? p.pay), declared.map((d) => d.pay), window));
+      const payments = [...declared, ...projected.filter((p) => keepPays.has(p.dueSince ?? p.pay))]
         .filter((p) => p.pay > today || p.declared)
         .sort((a, b) => a.pay.localeCompare(b.pay));
 
       return { ...h, source, ticker: yh?.ticker ?? null, ccy, projection, whtRate, lag, payments, past: pastAll };
     });
-  }, [holdings, dividends, withholding, dividendAccruals, yahoo, fx, today, thisYear, reportDay]);
+  }, [holdings, dividends, withholding, dividendAccruals, yahoo, fx, today, realToday, thisYear, reportDay]);
 
   const allPayments = useMemo(() => forecasts.flatMap((f) => f.payments).sort((a, b) => a.pay.localeCompare(b.pay)), [forecasts]);
   const amt = (p: { gross: number; net: number }) => (mode === "gross" ? p.gross : p.net);
@@ -347,7 +374,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
         const recTotal = received.reduce((s, r) => s + (mode === "gross" ? r.gross : r.net), 0);
         const expTotal = expected.reduce((s, p) => s + amt(p), 0);
         return (
-          <div className="card">
+          <div className="card" id="forecast-month" style={{ scrollMarginTop: 70 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
               <div className="st" style={{ marginBottom: 0 }}>{label} · {fmtCcy(recTotal + expTotal, base)} {mode}</div>
               <button className="btn-s" onClick={() => setOpenMonth(null)}>Close</button>
@@ -382,9 +409,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
                     <td style={{ color: "#9ca3af" }}>{p.ex ? `${p.exEstimated ? "~" : ""}${fmtDay(p.ex)}` : "—"}</td>
                     <td style={{ textAlign: "right", color: "#6b7280" }}>{fmtNum(p.perShare, 4)} {p.ccy} × {fmtNum(sharesOf[p.symbol] ?? 0, 0)}</td>
                     <td style={{ textAlign: "right", fontWeight: 600 }} className={amt(p) < 0 ? "neg" : undefined}>{fmtCcy(amt(p), base)}</td>
-                    <td>{p.declared
-                      ? <span className="pill pill-g" style={{ fontSize: 10 }}>declared</span>
-                      : <span className="pill pill-a" style={{ fontSize: 10 }}>estimated</span>}</td>
+                    <td>{statusPill(p)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -416,7 +441,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
                 <td style={{ color: "#6b7280" }}>{fmtDay(p.pay)}</td>
                 <td>
                   <strong>{p.symbol}</strong>
-                  {p.declared && <span className="pill pill-g" style={{ marginLeft: 6, fontSize: 10 }}>declared</span>}
+                  {(p.declared || p.dueSince) && <span style={{ marginLeft: 6 }}>{statusPill(p)}</span>}
                 </td>
                 <td style={{ color: "#9ca3af" }}>{p.ex ? `${p.exEstimated ? "~" : ""}${fmtDay(p.ex)}` : "—"}</td>
                 <td style={{ textAlign: "right", fontWeight: 600 }} className={amt(p) < 0 ? "neg" : undefined}>{fmtCcy(amt(p), base)}</td>
@@ -547,9 +572,7 @@ function HoldingDates({ f, calendar, base, mode }: {
               <td style={{ fontWeight: 600 }}>{p.declared ? "" : "~"}{fmtDay(p.pay)}</td>
               <td style={{ textAlign: "right" }}>{fmtNum(p.perShare, 4)} {p.ccy}</td>
               <td style={{ textAlign: "right", fontWeight: 600 }}>{fmtCcy(amt(p), base)}</td>
-              <td>{p.declared
-                ? <span className="pill pill-g" style={{ fontSize: 10 }}>declared</span>
-                : <span className="pill pill-a" style={{ fontSize: 10 }}>estimated</span>}</td>
+              <td>{statusPill(p)}</td>
             </tr>
           ))}
         </tbody>

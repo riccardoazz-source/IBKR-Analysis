@@ -98,6 +98,11 @@ function PriceChartInDiv({ symbol, isin, currency, from, to, domainMin, domainMa
   );
 }
 
+// Bring an opened month's payments into view, clear of the sticky header.
+function scrollToId(id: string) {
+  requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+}
+
 export default function DividendsTab({ data }: { data: ParsedData }) {
   const { dividends, withholding, account, positions } = data;
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -106,6 +111,7 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
   // Month opened to show its individual payments, from the chart or the table.
   const [openMonth, setOpenMonth] = useState<string | null>(null);
   const toggleMonth = (k: string) => setOpenMonth((cur) => (cur === k ? null : k));
+  useEffect(() => { if (openMonth) scrollToId(`div-month-${openMonth}`); }, [openMonth]);
 
   const posMap = positions.reduce<Record<string, typeof positions[0]>>((m, p) => { m[p.symbol] = p; return m; }, {});
   const totalGrossEUR = dividends.reduce((s, d) => s + d.amount * d.fxRate, 0);
@@ -251,7 +257,7 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
               <tbody>
                 {filteredByMonth.map((m) => (
                   <Fragment key={m.key}>
-                  <tr onClick={() => toggleMonth(m.key)} style={{ cursor: "pointer", background: openMonth === m.key ? "#f0fdf4" : undefined }}>
+                  <tr id={`div-month-${m.key}`} onClick={() => toggleMonth(m.key)} style={{ cursor: "pointer", scrollMarginTop: 70, background: openMonth === m.key ? "#f0fdf4" : undefined }}>
                     <td style={{ fontWeight: 600 }}>
                       <span style={{ color: "#9ca3af", marginRight: 4, fontSize: 10 }}>{openMonth === m.key ? "▾" : "▸"}</span>
                       {m.label}

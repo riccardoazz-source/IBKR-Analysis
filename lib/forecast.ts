@@ -25,6 +25,12 @@ export interface Projection {
   lastDate: string | null;
   /** future payments, after `today` and up to the horizon, inclusive */
   dates: string[];
+  /**
+   * Payments the rhythm says should already have come but aren't in the
+   * history yet — a late payer, or one whose cycle shifted. Still owed, so the
+   * caller keeps them as due rather than letting them vanish.
+   */
+  overdue: string[];
 }
 
 const DAY = 86400000;
@@ -72,7 +78,7 @@ export function projectDividends(events: DivEvent[], today: string, horizonEnd: 
   const recent = events
     .filter((e) => e.amount > 0 && toUtc(e.date) <= toUtc(today) && toUtc(e.date) > toUtc(today) - 400 * DAY)
     .sort((a, b) => a.date.localeCompare(b.date));
-  if (!recent.length) return { status: "none", frequency: null, perShare: 0, lastDate: null, dates: [] };
+  if (!recent.length) return { status: "none", frequency: null, perShare: 0, lastDate: null, dates: [], overdue: [] };
 
   const last = recent[recent.length - 1];
   let frequency: Frequency;
@@ -91,14 +97,20 @@ export function projectDividends(events: DivEvent[], today: string, horizonEnd: 
   // Silent for more than two and a half of its own periods: treat as suspended
   // rather than keep promising payments.
   if ((toUtc(today) - toUtc(last.date)) / DAY > PERIOD_DAYS[frequency] * 2.5) {
-    return { status: "stale", frequency, perShare, lastDate: last.date, dates: [] };
+    return { status: "stale", frequency, perShare, lastDate: last.date, dates: [], overdue: [] };
   }
 
+  // A step at or before today with no payment on record is late, not gone —
+  // up to three-quarters of a period (capped at 45 days); beyond that the cycle
+  // has moved and the next step stands on its own.
+  const grace = Math.min(PERIOD_DAYS[frequency] * 0.75, 45);
   const dates: string[] = [];
+  const overdue: string[] = [];
   for (let d = STEP[frequency](last.date); toUtc(d) <= toUtc(horizonEnd); d = STEP[frequency](d)) {
     if (toUtc(d) > toUtc(today)) dates.push(d);
+    else if ((toUtc(today) - toUtc(d)) / DAY <= grace) overdue.push(d);
   }
-  return { status, frequency, perShare, lastDate: last.date, dates };
+  return { status, frequency, perShare, lastDate: last.date, dates, overdue };
 }
 
 /** "2026-03" for a date. */

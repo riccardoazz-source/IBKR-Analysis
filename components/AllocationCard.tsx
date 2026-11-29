@@ -24,25 +24,20 @@ type Row = {
   value: number;
 };
 
-type Group = { name: string; value: number; items: Row[]; subs: { name: string; value: number; items: Row[] }[] };
+type Group = { name: string; value: number; items: Row[] };
 type SaveState = "pending" | "saving" | "saved" | "error";
 
-const OTHER_SUB = "(no subcategory)";
 // Typing pause after which a subcategory is saved. Saving on blur alone loses
 // edits on iOS, where tapping outside a field (or a button) doesn't blur it.
 const SAVE_AFTER_MS = 700;
 
-// Lighter tints of a parent colour for its subcategories in the outer ring.
-function tint(hex: string, i: number, n: number): string {
-  const f = n <= 1 ? 0 : 0.15 + 0.5 * (i / Math.max(1, n - 1));
-  const c = (k: number) => Math.round(parseInt(hex.slice(k, k + 2), 16) + (255 - parseInt(hex.slice(k, k + 2), 16)) * f);
-  return `rgb(${c(1)},${c(3)},${c(5)})`;
-}
-
 const clean = (v: string | null | undefined) => (v && v.trim() ? v.trim().slice(0, 60) : null);
 
 export default function AllocationCard({ positions, currency }: { positions: Position[]; currency: string }) {
-  const [view, setView] = useState<"exposure" | "type">("exposure");
+  // category: what each holding is exposed to · subcategory: the user's own
+  // second label (often a strategy like "Options" that spans categories) ·
+  // type: IBKR's wrapper (ETF, REIT, …)
+  const [view, setView] = useState<"category" | "subcategory" | "type">("category");
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [canEdit, setCanEdit] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -89,42 +84,29 @@ export default function AllocationCard({ positions, currency }: { positions: Pos
   // without distorting everyone else's percentage.
   const gross = rows.reduce((s, r) => s + Math.abs(r.value), 0) || 1;
 
+  const NO_SUB = "No subcategory";
   const groups: Group[] = useMemo(() => {
-    const m = new Map<string, Row[]>();
+    const keyOf = (r: Row) =>
+      view === "category" ? r.parent : view === "subcategory" ? (r.sub ?? NO_SUB) : (r.p.subCategory || r.p.assetClass || "Other");
+    const m = new Map<string, Map<string, Row>>();
     rows.forEach((r) => {
-      const k = view === "exposure" ? r.parent : (r.p.subCategory || r.p.assetClass || "Other");
-      if (!m.has(k)) m.set(k, []);
-      m.get(k)!.push(r);
+      const g = keyOf(r);
+      if (!m.has(g)) m.set(g, new Map());
+      // the same security held in two accounts is one line
+      const items = m.get(g)!;
+      const prev = items.get(r.key);
+      if (prev) prev.value += r.value; else items.set(r.key, { ...r });
     });
     const byAbs = <T extends { value: number }>(a: T, b: T) => Math.abs(b.value) - Math.abs(a.value);
     return [...m.entries()].map(([name, items]) => {
-      const sm = new Map<string, Row[]>();
-      items.forEach((r) => {
-        const k = view === "exposure" ? (r.sub ?? OTHER_SUB) : OTHER_SUB;
-        if (!sm.has(k)) sm.set(k, []);
-        sm.get(k)!.push(r);
-      });
-      const subs = [...sm.entries()]
-        .map(([n, its]) => ({ name: n, value: its.reduce((s, r) => s + r.value, 0), items: its.sort(byAbs) }))
-        .sort(byAbs);
-      return { name, value: items.reduce((s, r) => s + r.value, 0), items: items.sort(byAbs), subs };
-    }).sort(byAbs);
+      const list = [...items.values()].sort(byAbs);
+      return { name, value: list.reduce((s, r) => s + r.value, 0), items: list };
+    }).sort((a, b) => (a.name === NO_SUB ? 1 : b.name === NO_SUB ? -1 : byAbs(a, b)));
   }, [rows, view]);
 
-  const colorOf = (name: string, i: number) => (view === "exposure" ? exposureColor(name) : COLORS[i % 12]);
-  const hasSubs = view === "exposure" && rows.some((r) => r.sub);
-
-  const inner = groups.filter((g) => g.value > 0).map((g) => ({ name: g.name, value: +g.value.toFixed(2), fill: colorOf(g.name, groups.indexOf(g)) }));
-  // Outer ring follows the inner one's order so each subcategory sits over its parent.
-  const outer = groups.filter((g) => g.value > 0).flatMap((g) => {
-    const pos = g.subs.filter((s) => s.value > 0);
-    const color = colorOf(g.name, groups.indexOf(g));
-    return pos.map((s, i) => ({
-      name: s.name === OTHER_SUB ? g.name : `${g.name} › ${s.name}`,
-      value: +s.value.toFixed(2),
-      fill: s.name === OTHER_SUB ? color : tint(color, i, pos.length),
-    }));
-  });
+  const colorOf = (name: string, i: number) =>
+    view === "category" ? exposureColor(name) : name === NO_SUB ? "#d1d5db" : COLORS[i % 12];
+  const pieData = groups.filter((g) => g.value > 0).map((g) => ({ name: g.name, value: +g.value.toFixed(2), fill: colorOf(g.name, groups.indexOf(g)) }));
 
   const save = useCallback(async (key: string, exposure: string | null) => {
     const before = overridesRef.current[key];
@@ -238,65 +220,60 @@ export default function AllocationCard({ positions, currency }: { positions: Pos
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 6, flexWrap: "wrap" }}>
         <div className="st" style={{ marginBottom: 0 }}>Allocation</div>
         <div style={{ display: "flex", gap: 4 }}>
-          <button className={`btn-s${view === "exposure" ? " act" : ""}`} onClick={() => setView("exposure")}>Exposure</button>
-          <button className={`btn-s${view === "type" ? " act" : ""}`} onClick={() => { if (editing) closeEditor(); setView("type"); }}>Type</button>
+          {(["category", "subcategory", "type"] as const).map((v) => (
+            <button key={v} className={`btn-s${view === v ? " act" : ""}`} style={{ padding: "5px 9px" }}
+              onClick={() => { if (editing && v === "type") closeEditor(); setView(v); }}>
+              {v === "category" ? "Category" : v === "subcategory" ? "Subcategory" : "Type"}
+            </button>
+          ))}
         </div>
       </div>
 
-      <ResponsiveContainer width="100%" height={hasSubs ? 170 : 140}>
+      <ResponsiveContainer width="100%" height={150}>
         <PieChart>
-          <Pie data={inner} cx="50%" cy="50%" innerRadius={hasSubs ? 28 : 34} outerRadius={hasSubs ? 52 : 62} dataKey="value" paddingAngle={hasSubs ? 1 : 2}>
-            {inner.map((d) => <Cell key={d.name} fill={d.fill} />)}
+          <Pie data={pieData} cx="50%" cy="50%" innerRadius={36} outerRadius={66} dataKey="value" paddingAngle={2}>
+            {pieData.map((d) => <Cell key={d.name} fill={d.fill} />)}
           </Pie>
-          {hasSubs && (
-            <Pie data={outer} cx="50%" cy="50%" innerRadius={56} outerRadius={76} dataKey="value" paddingAngle={1}>
-              {outer.map((d) => <Cell key={d.name} fill={d.fill} />)}
-            </Pie>
-          )}
           <Tooltip formatter={(v: number) => fmtCcy(v, currency)} contentStyle={{ borderRadius: 8, fontSize: 12 }} />
         </PieChart>
       </ResponsiveContainer>
 
-      {!editing && groups.map((g, i) => {
-        const color = colorOf(g.name, i);
-        const named = g.subs.filter((s) => s.name !== OTHER_SUB);
-        return (
-          <div key={g.name} style={{ padding: "5px 0", borderBottom: "1px solid #f3f4f6" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, gap: 8 }}>
-              <span style={{ minWidth: 0 }}>
-                <span style={{ color, marginRight: 5 }}>●</span>
-                <span style={{ color: "#374151", fontWeight: 600 }}>{g.name}</span>
-              </span>
-              <span style={{ fontWeight: 700, flexShrink: 0 }} className={g.value < 0 ? "neg" : undefined}>{fmtNum(g.value / gross * 100, 1)}%</span>
-            </div>
-            {view === "exposure" && (named.length ? g.subs : [{ name: OTHER_SUB, value: g.value, items: g.items }]).map((s, j) => (
-              <div key={s.name} style={{ paddingLeft: 14, marginTop: 2 }}>
-                {named.length > 0 && (
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, gap: 8 }}>
-                    <span style={{ color: "#6b7280" }}>
-                      <span style={{ color: s.name === OTHER_SUB ? color : tint(color, j, g.subs.length), marginRight: 4 }}>■</span>
-                      {s.name === OTHER_SUB ? "other" : s.name}
-                    </span>
-                    <span style={{ color: "#6b7280", fontWeight: 600 }}>{fmtNum(s.value / gross * 100, 1)}%</span>
-                  </div>
-                )}
-                <div style={{ fontSize: 10.5, color: "#9ca3af", lineHeight: 1.5, paddingLeft: named.length ? 12 : 0 }}>
-                  {s.items.map((r, k) => (
-                    <span key={r.key + k}>
-                      {k > 0 && " · "}
-                      {r.p.symbol}{r.p.position < 0 ? " (short)" : ""} {fmtNum(Math.abs(r.value) / gross * 100, 1)}%
-                      {r.source === "fallback" && <span title="Not recognised — set it with Edit"> ?</span>}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ))}
+      {!editing && groups.map((g, i) => (
+        <div key={g.name} style={{ padding: "6px 0", borderBottom: "1px solid #f3f4f6" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, gap: 8 }}>
+            <span style={{ minWidth: 0 }}>
+              <span style={{ color: colorOf(g.name, i), marginRight: 5 }}>●</span>
+              <span style={{ color: g.name === NO_SUB ? "#9ca3af" : "#374151", fontWeight: 600 }}>{g.name}</span>
+            </span>
+            <span style={{ fontWeight: 700, flexShrink: 0 }} className={g.value < 0 ? "neg" : undefined}>{fmtNum(g.value / gross * 100, 1)}%</span>
           </div>
-        );
-      })}
+          {view !== "type" && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 10px", fontSize: 11, color: "#6b7280", marginTop: 3, paddingLeft: 14 }}>
+              {g.items.map((r) => {
+                // the other dimension, as a tag: subcategory in the category
+                // view, category in the subcategory view
+                const tag = view === "category" ? r.sub : r.parent;
+                return (
+                  <span key={r.key} style={{ whiteSpace: "nowrap" }}>
+                    <strong style={{ color: "#374151", fontWeight: 600 }}>{r.p.symbol}</strong>
+                    {r.p.position < 0 ? " (short)" : ""} {fmtNum(Math.abs(r.value) / gross * 100, 1)}%
+                    {tag && <span style={{ color: "#9ca3af" }}> · {tag}</span>}
+                    {r.source === "fallback" && <span title="Not recognised — set it with Edit" style={{ color: "#d97706" }}> ?</span>}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ))}
 
       {editing && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", gap: 6, fontSize: 10, fontWeight: 700, color: "#9ca3af", textTransform: "uppercase", letterSpacing: ".05em" }}>
+            <span style={{ minWidth: 58 }}>Holding</span>
+            <span style={{ flex: "1 1 140px" }}>Category — what it tracks</span>
+            <span style={{ flex: "1 1 120px" }}>Subcategory — your own label</span>
+          </div>
           {editRows.map((r) => {
             const mp = manualParentOf(r);
             const draft = drafts[r.key] ?? r.sub ?? "";
@@ -363,10 +340,10 @@ export default function AllocationCard({ positions, currency }: { positions: Pos
         </div>
       )}
 
-      {view === "exposure" && (
+      {view !== "type" && (
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 10, gap: 8 }}>
           <span style={{ fontSize: 10, color: "#9ca3af" }}>
-            {editing ? "Saved automatically as you type" : "Guessed from each holding's name · ? = not recognised"}
+            {editing ? "Saved automatically as you type" : "Category guessed from the name, editable · ? = not recognised"}
           </span>
           {canEdit
             ? <button className="btn-s" onClick={() => (editing ? closeEditor() : openEditor())}>{editing ? "Done" : "Edit"}</button>
