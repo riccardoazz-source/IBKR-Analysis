@@ -32,3 +32,10 @@ CREATE TABLE IF NOT EXISTS ibkr_flex_windows (
   fetched_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (query_id, fd, td)
 );
+
+-- The user's corrections to the automatic exposure classification (Overview → Allocation → Edit).
+CREATE TABLE IF NOT EXISTS ibkr_exposure_overrides (
+  key        text        PRIMARY KEY,                  -- ISIN, or symbol when there is none
+  exposure   text        NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);

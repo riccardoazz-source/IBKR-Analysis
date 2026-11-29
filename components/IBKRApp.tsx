@@ -11,13 +11,14 @@ import CashTab from "@/components/tabs/CashTab";
 import TransactionsTab from "@/components/tabs/TransactionsTab";
 import BenchmarksTab from "@/components/tabs/BenchmarksTab";
 import DividendsTab from "@/components/tabs/DividendsTab";
+import ForecastTab from "@/components/tabs/ForecastTab";
 import type { ParsedData, Benchmarks, StoredPortfolio } from "@/lib/types";
 
-const TABS = ["overview", "irr", "cash", "transactions", "benchmarks", "dividends"] as const;
+const TABS = ["overview", "irr", "cash", "transactions", "benchmarks", "dividends", "forecast"] as const;
 type Tab = typeof TABS[number];
 const TAB_LABELS: Record<Tab, string> = {
   overview: "Overview", irr: "Returns & IRR",
-  cash: "Cash", transactions: "Transactions", benchmarks: "Benchmarks", dividends: "Dividends",
+  cash: "Cash", transactions: "Transactions", benchmarks: "Benchmarks", dividends: "Dividends", forecast: "Forecast",
 };
 
 /* ─── helpers ─── */
@@ -515,6 +516,7 @@ export default function IBKRApp() {
         {tab === "transactions"  && <TransactionsTab data={data} />}
         {tab === "benchmarks"    && <BenchmarksTab data={data} benchmarks={benchmarks} setBenchmarks={setBenchmarks} />}
         {tab === "dividends"     && <DividendsTab data={data} />}
+        {tab === "forecast"      && <ForecastTab data={data} />}
       </div>
 
       {/* Upload modal (also shown while viewing data) */}

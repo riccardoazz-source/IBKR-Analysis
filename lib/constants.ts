@@ -13,7 +13,7 @@ export const BENCH = [
 
 export const CSS = `
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
-html{overflow-x:hidden;}
+html{overflow-x:hidden;-webkit-text-size-adjust:100%;text-size-adjust:100%;}
 body{overflow-x:hidden;max-width:100vw;font-family:Calibri,'Trebuchet MS',Arial,sans-serif;}
 *{font-family:Calibri,'Trebuchet MS',Arial,sans-serif;}
 ::-webkit-scrollbar{width:4px;height:4px;}

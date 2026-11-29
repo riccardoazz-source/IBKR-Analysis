@@ -69,6 +69,13 @@ export function ensureSchema(): Promise<void> {
         fetched_at timestamptz NOT NULL DEFAULT now(),
         PRIMARY KEY (query_id, fd, td)
       )`;
+    // The user's corrections to the automatic exposure classification (lib/exposure).
+    await q`
+      CREATE TABLE IF NOT EXISTS ibkr_exposure_overrides (
+        key        text        PRIMARY KEY,
+        exposure   text        NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`;
   })().catch((e) => { ready = null; throw e; });
   return ready;
 }
@@ -105,6 +112,26 @@ export async function archiveWindow(queryId: string, fd: string, td: string, xml
 }
 
 export { windowKey };
+
+export async function getExposureOverrides(): Promise<Record<string, string>> {
+  await ensureSchema();
+  const rows = (await sql().query(`SELECT key, exposure FROM ibkr_exposure_overrides`)) as { key: string; exposure: string }[];
+  return Object.fromEntries(rows.map((r) => [r.key, r.exposure]));
+}
+
+/** exposure null removes the override, returning the holding to automatic classification. */
+export async function setExposureOverride(key: string, exposure: string | null): Promise<void> {
+  await ensureSchema();
+  if (exposure == null) {
+    await sql().query(`DELETE FROM ibkr_exposure_overrides WHERE key = $1`, [key]);
+    return;
+  }
+  await sql().query(
+    `INSERT INTO ibkr_exposure_overrides (key, exposure) VALUES ($1, $2)
+     ON CONFLICT (key) DO UPDATE SET exposure = EXCLUDED.exposure, updated_at = now()`,
+    [key, exposure],
+  );
+}
 
 // numeric comes back as text from Postgres; cast once here rather than in every caller.
 const COLS = `id, name, file_name, account_id, account_alias, account_currency,

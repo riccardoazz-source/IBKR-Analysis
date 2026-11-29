@@ -1,7 +1,7 @@
 "use client";
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
 import Stat from "@/components/Stat";
 import PortfolioChart from "@/components/PortfolioChart";
+import AllocationCard from "@/components/AllocationCard";
 import { fmtCcy, fmtPct, fmtNum, fmtDate } from "@/lib/formatters";
 import { COLORS } from "@/lib/constants";
 import { parseIBDate } from "@/lib/parser";
@@ -27,11 +27,6 @@ export default function OverviewTab({ data }: { data: ParsedData; benchmarks?: B
   const ltvColor = marginEUR > 0 ? "#d97706" : debitCcys.length ? "#0891b2" : "#16a34a";
   const total = grossExposure || 1;
 
-  const byCat = positions.reduce<Record<string, number>>((m, p) => {
-    const k = p.subCategory || p.assetClass || "Other";
-    m[k] = (m[k] || 0) + Math.abs(p.positionValue * p.fxRate);
-    return m;
-  }, {});
 
   const transferNet = data.accountTransferTotal || 0;
   const depNet = deposits.reduce((s, d) => s + d.amount * d.fxRate, 0);
@@ -127,23 +122,7 @@ export default function OverviewTab({ data }: { data: ParsedData; benchmarks?: B
             ))}
           </div>
 
-          <div className="card">
-            <div className="st">Allocation by Type</div>
-            <ResponsiveContainer width="100%" height={120}>
-              <PieChart>
-                <Pie data={Object.entries(byCat).map(([k, v]) => ({ name: k, value: +v.toFixed(2) }))} cx="50%" cy="50%" innerRadius={28} outerRadius={52} dataKey="value" paddingAngle={2}>
-                  {Object.keys(byCat).map((_, i) => <Cell key={i} fill={COLORS[i % 12]} />)}
-                </Pie>
-                <Tooltip formatter={(v: number) => fmtCcy(v, account.currency)} contentStyle={{ borderRadius: 8, fontSize: 12 }} />
-              </PieChart>
-            </ResponsiveContainer>
-            {Object.entries(byCat).map(([k, v], i) => (
-              <div key={k} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "3px 0", borderBottom: "1px solid #f3f4f6" }}>
-                <span><span style={{ color: COLORS[i % 12], marginRight: 5 }}>●</span><span style={{ color: "#6b7280" }}>{k}</span></span>
-                <span style={{ fontWeight: 600 }}>{fmtNum(v / total * 100, 2)}%</span>
-              </div>
-            ))}
-          </div>
+          <AllocationCard positions={positions} currency={account.currency} />
         </div>
       </div>
     </div>

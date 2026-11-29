@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState, useEffect, Fragment } from "react";
 import Stat from "@/components/Stat";
+import PinnedPanel from "@/components/PinnedPanel";
 import { fmtCcy, fmtNum, fmtPct, fmtDate } from "@/lib/formatters";
 import { posXirr, xirr } from "@/lib/math";
 import { parseIBDate } from "@/lib/parser";
@@ -384,7 +385,9 @@ export default function IRRTab({ data, portIrr, irrNote }: Props) {
                   {expanded === p.symbol && (
                     <tr>
                       <td colSpan={COL} style={{ padding: 0 }}>
-                        <StockDetail symbol={p.symbol} isin={p.isin} currency={p.currency} trades={trades} to={to} />
+                        <PinnedPanel>
+                          <StockDetail symbol={p.symbol} isin={p.isin} currency={p.currency} trades={trades} to={to} />
+                        </PinnedPanel>
                       </td>
                     </tr>
                   )}
@@ -472,6 +475,7 @@ export default function IRRTab({ data, portIrr, irrNote }: Props) {
                     {expandedClosed === r.sym && (
                       <tr>
                         <td colSpan={9} style={{ padding: 0 }}>
+                          <PinnedPanel>
                           <div style={{ padding: "12px 16px", background: "#f9fafb", borderTop: "1px solid #f3f4f6" }}>
                             <div style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: ".05em", marginBottom: 6 }}>Trades</div>
                             <div className="tbl-x"><table>
@@ -500,6 +504,7 @@ export default function IRRTab({ data, portIrr, irrNote }: Props) {
                               </tbody>
                             </table></div>
                           </div>
+                          </PinnedPanel>
                         </td>
                       </tr>
                     )}
