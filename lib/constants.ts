@@ -60,10 +60,10 @@ tfoot td{padding:8px 10px;font-size:13px;font-variant-numeric:tabular-nums;borde
 .btn-p{transition:background .15s;}
 .tbl-compact thead th{padding:5px 8px;}
 .tbl-compact tbody td,.tbl-compact tfoot td{padding:4px 8px;font-size:12.5px;}
-.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
-.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;}
-.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start;}
-.g-main{display:grid;grid-template-columns:2fr 1fr;gap:12px;align-items:start;}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:start;}
+.g-main{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;align-items:start;}
 @media(max-width:640px){
   .g3{grid-template-columns:1fr 1fr;}
   .g3>:last-child:nth-child(odd){grid-column:span 2;}

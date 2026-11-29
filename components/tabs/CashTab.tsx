@@ -37,7 +37,7 @@ export default function CashTab({ data }: { data: ParsedData }) {
       amount: d.amount * d.fxRate,
       isTransfer: false,
     }));
-    (transfers || []).forEach((t) => rows.push({ date: t.date, label: "Internal Account Transfer", amount: t.amount * t.fxRate, isTransfer: true }));
+    (transfers || []).forEach((t) => rows.push({ date: t.date, label: "Transfer", amount: t.amount * t.fxRate, isTransfer: true }));
     return rows.sort((a, b) => +(b.date || 0) - +(a.date || 0));
   }, [deposits, transfers]);
 
@@ -166,13 +166,15 @@ export default function CashTab({ data }: { data: ParsedData }) {
             <span style={{ fontWeight: 700, fontSize: 13 }} className={filteredTotal >= 0 ? "pos" : "neg"}>{fmtCcy(filteredTotal, account.currency)}</span>
           </div>
           <div className="tbl-x"><table>
-            <thead><tr><th>Date</th><th style={{ textAlign: "left" }}>Type</th><th style={{ textAlign: "right" }}>Amount ({account.currency})</th></tr></thead>
+            <thead><tr><th>Date</th><th style={{ textAlign: "left" }}>Type</th><th style={{ textAlign: "right" }}>Amount</th></tr></thead>
             <tbody>
               {filteredCashRows.map((d, i) => (
                 <tr key={i}>
                   <td style={{ color: "#9ca3af", whiteSpace: "nowrap" }}>{fmtDate(d.date)}</td>
-                  <td><span className={d.isTransfer ? "pill pill-a" : "pill pill-b"}>{d.label}</span></td>
-                  <td style={{ textAlign: "right", fontWeight: 700 }} className={d.amount >= 0 ? "pos" : "neg"}>{fmtCcy(d.amount, account.currency)}</td>
+                  <td style={{ whiteSpace: "normal" }}>
+                    <span className={d.isTransfer ? "pill pill-a" : "pill pill-b"} title={d.isTransfer ? "Internal transfer between your accounts" : undefined}>{d.label}</span>
+                  </td>
+                  <td style={{ textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }} className={d.amount >= 0 ? "pos" : "neg"}>{fmtCcy(d.amount, account.currency)}</td>
                 </tr>
               ))}
             </tbody>
