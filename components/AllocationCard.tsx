@@ -33,7 +33,12 @@ const SAVE_AFTER_MS = 700;
 
 const clean = (v: string | null | undefined) => (v && v.trim() ? v.trim().slice(0, 60) : null);
 
-export default function AllocationCard({ positions, currency }: { positions: Position[]; currency: string }) {
+export default function AllocationCard({ positions, currency, cash = 0 }: {
+  positions: Position[];
+  currency: string;
+  /** cash in the base currency, all currencies netted; negative when borrowing on margin */
+  cash?: number;
+}) {
   // category: what each holding is exposed to · subcategory: the user's own
   // second label (often a strategy like "Options" that spans categories) ·
   // type: IBKR's wrapper (ETF, REIT, …)
@@ -80,9 +85,14 @@ export default function AllocationCard({ positions, currency }: { positions: Pos
   const rowByKeyRef = useRef(rowByKey);
   rowByKeyRef.current = rowByKey;
 
-  // Shares of gross exposure, so a short shows as a negative slice in the list
+  // Shares of the whole portfolio — positions plus cash, i.e. the NAV — so the
+  // rows add up to 100%. Borrowing shows as negative cash, with the positions
+  // above 100% between them; a short shows as a negative row the same way.
   // without distorting everyone else's percentage.
-  const gross = rows.reduce((s, r) => s + Math.abs(r.value), 0) || 1;
+  const posTotal = rows.reduce((s, r) => s + r.value, 0);
+  const hasCash = Math.abs(cash) > 0.005;
+  const navBase = posTotal + (hasCash ? cash : 0);
+  const gross = navBase > 0 ? navBase : rows.reduce((s, r) => s + Math.abs(r.value), 0) || 1;
 
   const NO_SUB = "No subcategory";
   const groups: Group[] = useMemo(() => {
@@ -106,7 +116,12 @@ export default function AllocationCard({ positions, currency }: { positions: Pos
 
   const colorOf = (name: string, i: number) =>
     view === "category" ? exposureColor(name) : name === NO_SUB ? "#d1d5db" : COLORS[i % 12];
-  const pieData = groups.filter((g) => g.value > 0).map((g) => ({ name: g.name, value: +g.value.toFixed(2), fill: colorOf(g.name, groups.indexOf(g)) }));
+  const CASH_COLOR = "#9ca3af";
+  const pieData = [
+    ...groups.filter((g) => g.value > 0).map((g) => ({ name: g.name, value: +g.value.toFixed(2), fill: colorOf(g.name, groups.indexOf(g)) })),
+    // a slice can't be negative: margin debt is in the list only
+    ...(cash > 0.005 ? [{ name: "Cash", value: +cash.toFixed(2), fill: CASH_COLOR }] : []),
+  ];
 
   const save = useCallback(async (key: string, exposure: string | null) => {
     const before = overridesRef.current[key];
@@ -266,6 +281,23 @@ export default function AllocationCard({ positions, currency }: { positions: Pos
           )}
         </div>
       ))}
+      {!editing && hasCash && (
+        <div style={{ padding: "6px 0", borderBottom: "1px solid #f3f4f6" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, gap: 8 }}>
+            <span style={{ minWidth: 0 }}>
+              <span style={{ color: cash < 0 ? "#dc2626" : CASH_COLOR, marginRight: 5 }}>●</span>
+              <span style={{ color: cash < 0 ? "#dc2626" : "#374151", fontWeight: 600 }}>Cash{cash < 0 ? " · margin debt" : ""}</span>
+            </span>
+            <span style={{ fontWeight: 700, flexShrink: 0 }} className={cash < 0 ? "neg" : undefined}>{fmtNum(cash / gross * 100, 1)}%</span>
+          </div>
+          <div style={{ fontSize: 11, color: "#6b7280", marginTop: 3, paddingLeft: 14 }}>
+            {fmtCcy(cash, currency)}
+            <span style={{ color: "#9ca3af" }}>
+              {cash < 0 ? ` · positions are ${fmtNum(posTotal / gross * 100, 1)}% of NAV` : " · all currencies, net"}
+            </span>
+          </div>
+        </div>
+      )}
 
       {editing && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>

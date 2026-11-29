@@ -122,7 +122,8 @@ export default function OverviewTab({ data }: { data: ParsedData; benchmarks?: B
             ))}
           </div>
 
-          <AllocationCard positions={positions} currency={account.currency} />
+          <AllocationCard positions={positions} currency={account.currency}
+            cash={data.cashBaseTotal ?? Object.values(data.cashByCcy || {}).reduce((s, b) => s + b.endingCash * b.fxRate, 0)} />
         </div>
       </div>
     </div>
