@@ -2,7 +2,7 @@
 import { useState, useMemo } from "react";
 import {
   AreaChart, Area, ComposedChart, Line,
-  XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, ReferenceArea,
+  XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine,
 } from "recharts";
 import { fmtCcy, fmtNum, fmtPct, fmtDateS, dayKey } from "@/lib/formatters";
 import type { ParsedData } from "@/lib/types";
@@ -111,9 +111,9 @@ export default function PortfolioChart({ data }: Props) {
 
   const last = filtered[filtered.length - 1];
 
-  // Performance chart geometry: a fixed y-domain that always includes 0, so the
-  // loss zone below it can be shaded, and per-series gradient stops at 0 so each
-  // line turns red where it goes negative. SVG gradients default to the shape's
+  // Performance chart geometry: a fixed y-domain that always includes 0, with
+  // regular steps, and per-series gradient stops at 0 so each line turns red
+  // where it goes negative. SVG gradients default to the shape's
   // own bounding box, so each stop is placed within that series' own range.
   const perf = useMemo(() => {
     const t = filtered.map((p) => p.simpleTotal);
@@ -137,7 +137,6 @@ export default function PortfolioChart({ data }: Props) {
       ticks,
       totalStroke: zeroAt(tMax, tMin),
       priceStroke: zeroAt(pMax, pMin),
-      totalFill: zeroAt(Math.max(tMax, 0), Math.min(tMin, 0)),
       // a perfectly flat series has a zero-height box, where a gradient paints nothing
       flatTotal: tMax === tMin,
       flatPrice: pMax === pMin,
@@ -211,7 +210,6 @@ export default function PortfolioChart({ data }: Props) {
               <div style={{ display: "flex", gap: 16, marginTop: 4, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: "#16a34a" }}>— Total (incl. div.)</span>
                 <span style={{ fontSize: 12, fontWeight: 700, color: "#f59e0b" }}>— Price (excl. div.)</span>
-                <span style={{ fontSize: 12, fontWeight: 700, color: "#dc2626" }}>■ below 0 = loss</span>
               </div>
             </div>
             <ResponsiveContainer width="100%" height={200}>
@@ -224,12 +222,6 @@ export default function PortfolioChart({ data }: Props) {
                   <linearGradient id="perfPriceStroke" x1="0" y1="0" x2="0" y2="1">
                     <stop offset={perf?.priceStroke ?? 1} stopColor="#f59e0b" />
                     <stop offset={perf?.priceStroke ?? 1} stopColor="#ef4444" />
-                  </linearGradient>
-                  <linearGradient id="perfTotalFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset={0} stopColor="#16a34a" stopOpacity={0.22} />
-                    <stop offset={perf?.totalFill ?? 1} stopColor="#16a34a" stopOpacity={0.04} />
-                    <stop offset={perf?.totalFill ?? 1} stopColor="#dc2626" stopOpacity={0.06} />
-                    <stop offset={1} stopColor="#dc2626" stopOpacity={0.3} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
@@ -247,9 +239,6 @@ export default function PortfolioChart({ data }: Props) {
                   )}
                   axisLine={false} tickLine={false} width={44}
                 />
-                {perf && perf.domain[0] < 0 && (
-                  <ReferenceArea y1={perf.domain[0]} y2={0} fill="#fef2f2" fillOpacity={1} stroke="none" ifOverflow="hidden" />
-                )}
                 <Tooltip
                   contentStyle={{ borderRadius: 8, fontSize: 12, border: "1px solid #e5e7eb" }}
                   formatter={(v: number, n: string) => [
@@ -258,10 +247,10 @@ export default function PortfolioChart({ data }: Props) {
                   ]}
                 />
                 <ReferenceLine y={0} stroke="#6b7280" strokeWidth={1.25} />
-                <Area
-                  type="monotone" dataKey="simpleTotal" baseValue={0} name="simpleTotal" connectNulls
+                <Line
+                  type="monotone" dataKey="simpleTotal" name="simpleTotal" connectNulls dot={false}
                   stroke={perf?.flatTotal ? ((last?.simpleTotal ?? 0) < 0 ? "#dc2626" : "#16a34a") : "url(#perfTotalStroke)"}
-                  strokeWidth={2.5} fill="url(#perfTotalFill)" isAnimationActive={false}
+                  strokeWidth={2.5} isAnimationActive={false}
                 />
                 <Line
                   type="monotone" dataKey="simplePrice" name="simplePrice" connectNulls dot={false}

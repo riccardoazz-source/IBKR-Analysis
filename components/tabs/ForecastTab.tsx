@@ -1,9 +1,10 @@
 "use client";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
+import { BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import Stat from "@/components/Stat";
 import PinnedPanel from "@/components/PinnedPanel";
 import { fmtCcy, fmtNum, fmtPct } from "@/lib/formatters";
+import MonthPayments, { receivedInMonth } from "@/components/MonthPayments";
 import {
   projectDividends, addDays, monthKey, daysBetween, periodDays, chooseSource, medianLag, matchExDate,
   amountsConsistent, dropNearDeclared, type DivEvent, type Projection,
@@ -83,14 +84,20 @@ async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
 export default function ForecastTab({ data }: { data: ParsedData }) {
   const { positions, dividends, withholding, dividendAccruals, cashByCcy, account } = data;
   const base = account.currency;
-  const today = ymd(new Date());
-  const thisYear = +today.slice(0, 4);
-  const reportDay = ibkrYmd(account.toDate) || today;
+  const realToday = ymd(new Date());
+  const thisYear = +realToday.slice(0, 4);
+  const reportDay = ibkrYmd(account.toDate) || realToday;
+  // The forecast's clock is the statement's last day, not the calendar's: a
+  // payment between the two isn't in the statement yet, so starting estimates
+  // from the calendar date dropped it from both "received" and "expected".
+  const today = reportDay < realToday ? reportDay : realToday;
   const [year, setYear] = useState(thisYear);
   const [mode, setMode] = useState<"gross" | "net">("net");
   const [yahoo, setYahoo] = useState<Record<string, Fetch<YahooHistory>>>({});
   const [calendars, setCalendars] = useState<Record<string, Fetch<Calendar>>>({});
   const [open, setOpen] = useState<string | null>(null);
+  // Month opened under the chart: what was received in it and what is expected.
+  const [openMonth, setOpenMonth] = useState<string | null>(null);
 
   const holdings: Holding[] = useMemo(() => {
     const m = new Map<string, Holding>();
@@ -253,7 +260,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
     const k = `${year}-${String(i + 1).padStart(2, "0")}`;
     const confirmed = received[k] ? amt(received[k]) : 0;
     const estimated = allPayments.filter((p) => monthKey(p.pay) === k).reduce((s, p) => s + amt(p), 0);
-    return { label, confirmed: +confirmed.toFixed(2), estimated: +estimated.toFixed(2) };
+    return { key: k, label, confirmed: +confirmed.toFixed(2), estimated: +estimated.toFixed(2) };
   });
   const yearConfirmed = chart.reduce((s, r) => s + r.confirmed, 0);
   const yearEstimated = chart.reduce((s, r) => s + r.estimated, 0);
@@ -264,7 +271,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
   const next12Gross = next12.reduce((s, p) => s + p.gross, 0);
   const longValue = holdings.reduce((s, h) => s + Math.max(0, h.valueBase), 0);
   const costAbs = holdings.reduce((s, h) => s + Math.abs(h.costBase), 0);
-  const upcoming = allPayments.filter((p) => p.pay <= addDays(today, 60));
+  const upcoming = allPayments.filter((p) => p.pay <= addDays(realToday, 60));
   const upcomingTotal = upcoming.reduce((s, p) => s + amt(p), 0);
 
   const loading = (Object.values(yahoo) as Fetch<YahooHistory>[]).filter((f) => f.state === "loading").length;
@@ -309,15 +316,89 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
               contentStyle={{ borderRadius: 8, fontSize: 12, border: "1px solid #e5e7eb" }}
               formatter={(v: number, n: string) => [fmtCcy(v, base), n === "confirmed" ? "Received" : "Estimated"]}
             />
-            <Bar dataKey="confirmed" stackId="a" fill="#f59e0b" name="confirmed" />
-            <Bar dataKey="estimated" stackId="a" fill="#fcd9a0" name="estimated" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="confirmed" stackId="a" fill="#f59e0b" name="confirmed" cursor="pointer"
+              onClick={(d: { payload?: { key: string } }) => d?.payload?.key && setOpenMonth((c) => (c === d.payload!.key ? null : d.payload!.key))}>
+              {chart.map((r) => <Cell key={r.key} fill="#f59e0b" fillOpacity={openMonth && openMonth !== r.key ? 0.35 : 1} />)}
+            </Bar>
+            <Bar dataKey="estimated" stackId="a" fill="#fcd9a0" name="estimated" radius={[4, 4, 0, 0]} cursor="pointer"
+              onClick={(d: { payload?: { key: string } }) => d?.payload?.key && setOpenMonth((c) => (c === d.payload!.key ? null : d.payload!.key))}>
+              {chart.map((r) => <Cell key={r.key} fill="#fcd9a0" fillOpacity={openMonth && openMonth !== r.key ? 0.35 : 1} />)}
+            </Bar>
           </BarChart>
         </ResponsiveContainer>
         <div style={{ display: "flex", gap: 14, fontSize: 11, color: "#6b7280", marginTop: 6, flexWrap: "wrap" }}>
           <span><span style={{ color: "#f59e0b" }}>■</span> Received (IBKR, to {fmtDay(reportDay)})</span>
           <span><span style={{ color: "#fcd9a0" }}>■</span> Expected</span>
+          <span style={{ color: "#9ca3af" }}>· tap a month for its payments</span>
+        </div>
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 8 }}>
+          {chart.map((r) => (
+            <button key={r.key} className={`btn-s${openMonth === r.key ? " act" : ""}`} style={{ padding: "4px 8px", fontSize: 11 }}
+              onClick={() => setOpenMonth((c) => (c === r.key ? null : r.key))}>{r.label}</button>
+          ))}
         </div>
       </div>
+
+      {openMonth && (() => {
+        const label = new Date(`${openMonth}-15T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+        const received = receivedInMonth(dividends, withholding, openMonth);
+        const expected = allPayments.filter((p) => monthKey(p.pay) === openMonth);
+        const sharesOf = Object.fromEntries(forecasts.map((f) => [f.symbol, f.shares]));
+        const recTotal = received.reduce((s, r) => s + (mode === "gross" ? r.gross : r.net), 0);
+        const expTotal = expected.reduce((s, p) => s + amt(p), 0);
+        return (
+          <div className="card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+              <div className="st" style={{ marginBottom: 0 }}>{label} · {fmtCcy(recTotal + expTotal, base)} {mode}</div>
+              <button className="btn-s" onClick={() => setOpenMonth(null)}>Close</button>
+            </div>
+
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#d97706", textTransform: "uppercase", letterSpacing: ".05em", margin: "2px 0 6px" }}>
+              Received · {fmtCcy(recTotal, base)}
+            </div>
+            <MonthPayments rows={received} base={base}
+              emptyText={openMonth > monthKey(reportDay) ? "Not reached yet." : "Nothing received this month."} />
+
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#b45309", textTransform: "uppercase", letterSpacing: ".05em", margin: "14px 0 6px" }}>
+              Expected · {fmtCcy(expTotal, base)}
+            </div>
+            <div className="tbl-x"><table>
+              <thead><tr>
+                <th>Pay date</th><th>Symbol</th><th>Ex-date</th>
+                <th style={{ textAlign: "right" }}>Per share × shares</th>
+                <th style={{ textAlign: "right" }}>Amount ({mode})</th>
+                <th></th>
+              </tr></thead>
+              <tbody>
+                {expected.length === 0 && (
+                  <tr><td colSpan={6} style={{ color: "#9ca3af" }}>
+                    {openMonth < monthKey(today) ? "Month already covered by your statement." : "Nothing expected this month."}
+                  </td></tr>
+                )}
+                {expected.map((p, i) => (
+                  <tr key={p.symbol + p.pay + i}>
+                    <td style={{ color: "#6b7280" }}>{p.declared ? "" : "~"}{fmtDay(p.pay)}</td>
+                    <td><strong>{p.symbol}</strong></td>
+                    <td style={{ color: "#9ca3af" }}>{p.ex ? `${p.exEstimated ? "~" : ""}${fmtDay(p.ex)}` : "—"}</td>
+                    <td style={{ textAlign: "right", color: "#6b7280" }}>{fmtNum(p.perShare, 4)} {p.ccy} × {fmtNum(sharesOf[p.symbol] ?? 0, 0)}</td>
+                    <td style={{ textAlign: "right", fontWeight: 600 }} className={amt(p) < 0 ? "neg" : undefined}>{fmtCcy(amt(p), base)}</td>
+                    <td>{p.declared
+                      ? <span className="pill pill-g" style={{ fontSize: 10 }}>declared</span>
+                      : <span className="pill pill-a" style={{ fontSize: 10 }}>estimated</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+              {expected.length > 1 && (
+                <tfoot><tr>
+                  <td colSpan={4}>TOTAL · {expected.length} payments</td>
+                  <td style={{ textAlign: "right" }}>{fmtCcy(expTotal, base)}</td>
+                  <td></td>
+                </tr></tfoot>
+              )}
+            </table></div>
+          </div>
+        );
+      })()}
 
       <div className="card">
         <div className="st">Next 60 days · {upcoming.length} payments</div>

@@ -1,7 +1,9 @@
 "use client";
-import { useState, useMemo, useEffect } from "react";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, ReferenceLine } from "recharts";
+import { useState, useMemo, useEffect, Fragment } from "react";
+import { BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, ReferenceLine } from "recharts";
 import Stat from "@/components/Stat";
+import PinnedPanel from "@/components/PinnedPanel";
+import MonthPayments, { receivedInMonth } from "@/components/MonthPayments";
 import { fmtCcy, fmtNum, fmtDate, fmtMY } from "@/lib/formatters";
 import { COLORS } from "@/lib/constants";
 import { parseIBDate } from "@/lib/parser";
@@ -101,6 +103,9 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [secFilter, setSecFilter] = useState("all");
   const [divFilter, setDivFilter] = useState("all");
+  // Month opened to show its individual payments, from the chart or the table.
+  const [openMonth, setOpenMonth] = useState<string | null>(null);
+  const toggleMonth = (k: string) => setOpenMonth((cur) => (cur === k ? null : k));
 
   const posMap = positions.reduce<Record<string, typeof positions[0]>>((m, p) => { m[p.symbol] = p; return m; }, {});
   const totalGrossEUR = dividends.reduce((s, d) => s + d.amount * d.fxRate, 0);
@@ -207,14 +212,20 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
               </select>
             </div>
             <ResponsiveContainer width="100%" height={160}>
-              <BarChart data={filteredByMonth.map((m) => ({ label: m.label, Net: +m.net.toFixed(2) }))} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
+              <BarChart data={filteredByMonth.map((m) => ({ key: m.key, label: m.label, Net: +m.net.toFixed(2) }))} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
                 <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} width={55} axisLine={false} tickLine={false} tickFormatter={(v) => fmtNum(v, 0)} />
                 <Tooltip formatter={(v: number) => [fmtCcy(v, account.currency), "Net"]} contentStyle={{ borderRadius: 8, fontSize: 12, border: "1px solid #e5e7eb" }} />
-                <Bar dataKey="Net" fill="#16a34a" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Net" fill="#16a34a" radius={[4, 4, 0, 0]} cursor="pointer"
+                  onClick={(d: { payload?: { key: string } }) => d?.payload?.key && toggleMonth(d.payload.key)}>
+                  {filteredByMonth.map((m) => (
+                    <Cell key={m.key} fill={openMonth && openMonth !== m.key ? "#86d4a3" : "#16a34a"} />
+                  ))}
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
+            <div style={{ fontSize: 10.5, color: "#9ca3af", marginTop: 2 }}>Tap a bar or a month below to see its payments</div>
             {filteredByMonth.length >= 2 && (
               <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 6, marginTop: 8, fontSize: 12, color: "#6b7280" }}>
                 Avg / month:
@@ -239,14 +250,30 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
               </thead>
               <tbody>
                 {filteredByMonth.map((m) => (
-                  <tr key={m.key}>
-                    <td style={{ fontWeight: 600 }}>{m.label}</td>
+                  <Fragment key={m.key}>
+                  <tr onClick={() => toggleMonth(m.key)} style={{ cursor: "pointer", background: openMonth === m.key ? "#f0fdf4" : undefined }}>
+                    <td style={{ fontWeight: 600 }}>
+                      <span style={{ color: "#9ca3af", marginRight: 4, fontSize: 10 }}>{openMonth === m.key ? "▾" : "▸"}</span>
+                      {m.label}
+                    </td>
                     <td style={{ textAlign: "right", color: "#d97706" }}>{fmtCcy(m.gross, account.currency)}</td>
                     <td style={{ textAlign: "right", color: "#dc2626" }}>{fmtCcy(m.wh, account.currency)}</td>
                     <td style={{ textAlign: "right", color: "#6b7280", fontSize: 12 }}>{m.netOrigStr || "—"}</td>
                     <td style={{ textAlign: "right", color: "#16a34a", fontWeight: 700 }}>{fmtCcy(m.net, account.currency)}</td>
                     <td style={{ textAlign: "right", color: "#9ca3af" }}>{filteredGross > 0 ? fmtNum(m.gross / filteredGross * 100, 2) + "%" : "—"}</td>
                   </tr>
+                  {openMonth === m.key && (
+                    <tr>
+                      <td colSpan={6} style={{ padding: 0 }}>
+                        <PinnedPanel>
+                          <div style={{ padding: "10px 14px", background: "#f9fafb", borderTop: "1px solid #f3f4f6" }}>
+                            <MonthPayments rows={receivedInMonth(dividends, withholding, m.key)} base={account.currency} />
+                          </div>
+                        </PinnedPanel>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
               <tfoot>
