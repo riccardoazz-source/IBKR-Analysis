@@ -73,6 +73,58 @@ export function parseFlexXML(xml: string): ParsedData {
   return m.combined ?? m.accounts[0];
 }
 
+/**
+ * Rates to the base currency for each cash balance, from the most to the least
+ * authoritative source: the statement's own field when present; the Conversion
+ * Rates section (latest report date); the rate on the account's open positions
+ * in that currency; the latest cash transaction or trade in it. If exactly one
+ * currency is still unknown and IBKR's base-currency total is available, its
+ * rate is whatever makes the balances add up to that total.
+ */
+function resolveCashFx(
+  cash: Record<string, CashByCcy>,
+  baseTotal: number | null,
+  base: string,
+  last: Element,
+  positions: Position[],
+  cashTxns: CashTxn[],
+  trades: Trade[],
+) {
+  const conv: Record<string, { date: string; rate: number }> = {};
+  last.querySelectorAll("ConversionRate").forEach((el) => {
+    const from = el.getAttribute("fromCurrency") || "";
+    const to = el.getAttribute("toCurrency") || "";
+    const rate = parseFloat(el.getAttribute("rate") || "NaN");
+    const date = el.getAttribute("reportDate") || "";
+    if (!from || to !== base || !(rate > 0)) return;
+    if (!conv[from] || date > conv[from].date) conv[from] = { date, rate };
+  });
+  const fromPositions: Record<string, number> = {};
+  positions.forEach((p) => { if (p.fxRate > 0) fromPositions[p.currency] = p.fxRate; });
+  const fromTxns: Record<string, { t: number; rate: number }> = {};
+  [...cashTxns, ...trades].forEach((x) => {
+    const t = x.date ? +x.date : 0;
+    if (x.currency && x.fxRate > 0 && (!fromTxns[x.currency] || t >= fromTxns[x.currency].t)) fromTxns[x.currency] = { t, rate: x.fxRate };
+  });
+
+  Object.values(cash).forEach((c) => {
+    if (c.fxSource !== "unknown") return;
+    if (c.currency === base) { c.fxRate = 1; c.fxSource = "base"; }
+    else if (conv[c.currency]) { c.fxRate = conv[c.currency].rate; c.fxSource = "conversion-rates"; }
+    else if (fromPositions[c.currency]) { c.fxRate = fromPositions[c.currency]; c.fxSource = "positions"; }
+    else if (fromTxns[c.currency]) { c.fxRate = fromTxns[c.currency].rate; c.fxSource = "transactions"; }
+  });
+
+  const unknown = Object.values(cash).filter((c) => c.fxSource === "unknown");
+  if (unknown.length === 1 && baseTotal != null && Math.abs(unknown[0].endingCash) > 0.005) {
+    const known = Object.values(cash).filter((c) => c.fxSource !== "unknown").reduce((s, c) => s + c.endingCash * c.fxRate, 0);
+    const rate = (baseTotal - known) / unknown[0].endingCash;
+    if (rate > 0) { unknown[0].fxRate = rate; unknown[0].fxSource = "derived"; }
+  }
+  // Still unknown: 1 as a placeholder, flagged so the UI can say so.
+  Object.values(cash).forEach((c) => { if (!(c.fxRate > 0)) c.fxRate = 1; });
+}
+
 function parseStatements(all: Element[]): ParsedData {
   all.sort((a, b) =>
     (a.getAttribute("fromDate") || "").localeCompare(b.getAttribute("fromDate") || "")
@@ -191,16 +243,22 @@ function parseStatements(all: Element[]): ParsedData {
     reportDate: el.getAttribute("reportDate") || "",
   })).filter((p) => p.position !== 0);
 
-  const cashByCcy: Record<string, { currency: string; endingCash: number; fxRate: number }> = {};
+  // Cash per currency. The Cash Report carries no FX rate of its own (reading a
+  // missing fxRateToBase as 1 valued a USD debit at par with euros), so rates
+  // are resolved further down from the sections that do carry them.
+  const cashByCcy: Record<string, CashByCcy> = {};
+  let cashBaseTotal: number | null = null;
   [...last.querySelectorAll("CashReportCurrency")].forEach((el) => {
     const c = el.getAttribute("currency");
-    if (!c || c === "BASE_SUMMARY") return;
+    const ending = parseFloat(el.getAttribute("endingCash") || el.getAttribute("endingSettledCash") || "NaN");
+    if (c === "BASE_SUMMARY") { if (isFinite(ending)) cashBaseTotal = ending; return; }
+    if (!c) return;
+    const attr = parseFloat(el.getAttribute("fxRateToBase") || "NaN");
     cashByCcy[c] = {
       currency: c,
-      endingCash: parseFloat(
-        el.getAttribute("endingCash") || el.getAttribute("endingSettledCash") || "0"
-      ),
-      fxRate: parseFloat(el.getAttribute("fxRateToBase") || "1"),
+      endingCash: isFinite(ending) ? ending : 0,
+      fxRate: isFinite(attr) && attr > 0 ? attr : NaN,
+      fxSource: isFinite(attr) && attr > 0 ? "statement" : "unknown",
     };
   });
 
@@ -312,6 +370,8 @@ function parseStatements(all: Element[]): ParsedData {
   });
   const dividendAccruals = [...accrualMap.values()].sort((a, b) => +(a.exDate || 0) - +(b.exDate || 0));
 
+  resolveCashFx(cashByCcy, cashBaseTotal, account.currency, last, positions, cashTxns, trades);
+
   const dividends = cashTxns.filter(
     (t) => t.type === "Dividends" || t.type === "Payment In Lieu Of Dividends"
   );
@@ -322,6 +382,7 @@ function parseStatements(all: Element[]): ParsedData {
     positions,
     cashTxns,
     cashByCcy,
+    cashBaseTotal,
     dailyNav,
     trades,
     transfers,
@@ -369,7 +430,11 @@ function combineAccounts(parts: ParsedData[]): ParsedData {
   parts.forEach((p) =>
     Object.values(p.cashByCcy).forEach((b) => {
       const cur = cashByCcy[b.currency];
-      cashByCcy[b.currency] = cur ? { ...cur, endingCash: cur.endingCash + b.endingCash } : { ...b };
+      cashByCcy[b.currency] = cur
+        ? { ...cur, endingCash: cur.endingCash + b.endingCash,
+            // keep a resolved rate over a placeholder
+            ...(cur.fxSource === "unknown" && b.fxSource !== "unknown" ? { fxRate: b.fxRate, fxSource: b.fxSource } : {}) }
+        : { ...b };
     })
   );
 
@@ -389,6 +454,8 @@ function combineAccounts(parts: ParsedData[]): ParsedData {
     positions: flat(parts, (p) => p.positions),
     cashTxns: flat(parts, (p) => p.cashTxns),
     cashByCcy,
+    // IBKR's base totals sum across accounts only when every account has one
+    cashBaseTotal: parts.every((p) => p.cashBaseTotal != null) ? parts.reduce((s, p) => s + (p.cashBaseTotal ?? 0), 0) : null,
     dailyNav: combineDailyNav(parts.map((p) => p.dailyNav)),
     trades: flat(parts, (p) => p.trades),
     // A transfer between the two accounts shows up once with each sign and nets

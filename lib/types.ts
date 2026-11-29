@@ -85,7 +85,10 @@ export interface AccountInfo {
 export interface CashByCcy {
   currency: string;
   endingCash: number;
+  /** to the base currency */
   fxRate: number;
+  /** where the rate came from; "unknown" means it is a placeholder of 1 */
+  fxSource: "base" | "statement" | "conversion-rates" | "positions" | "transactions" | "derived" | "unknown";
 }
 
 /**
@@ -114,6 +117,8 @@ export interface ParsedData {
   positions: Position[];
   cashTxns: CashTxn[];
   cashByCcy: Record<string, CashByCcy>;
+  /** IBKR's own total of all cash in the base currency (Cash Report BASE_SUMMARY), when present */
+  cashBaseTotal: number | null;
   dailyNav: DailyNavPoint[];
   trades: Trade[];
   transfers: Transfer[];

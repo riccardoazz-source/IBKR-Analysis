@@ -87,7 +87,12 @@ export default function CashTab({ data }: { data: ParsedData }) {
   const cashCcys = Object.values(cashByCcy || {})
     .filter((b) => Math.abs(b.endingCash) > 0.005)
     .sort((a, b) => b.endingCash * b.fxRate - a.endingCash * a.fxRate);
-  const availableCash = cashCcys.reduce((s, b) => s + b.endingCash * b.fxRate, 0);
+  const convertedSum = cashCcys.reduce((s, b) => s + b.endingCash * b.fxRate, 0);
+  // IBKR's own base-currency total is authoritative; the per-currency
+  // conversion is shown alongside, and any gap between the two is flagged.
+  const availableCash = data.cashBaseTotal ?? convertedSum;
+  const fxGap = data.cashBaseTotal != null ? data.cashBaseTotal - convertedSum : 0;
+  const fxUnknown = cashCcys.filter((b) => b.fxSource === "unknown").map((b) => b.currency);
 
   // Cash is not a term of this chain: NAV = positions + cash, and the chain below
   // already rebuilds the whole NAV from capital + income − costs + P&L. Adding
@@ -230,10 +235,24 @@ export default function CashTab({ data }: { data: ParsedData }) {
           </div>
           {cashCcys.map(b => (
             <div key={b.currency} style={{ display: "flex", justifyContent: "space-between", padding: "3px 0 3px 16px", fontSize: 12, borderBottom: "1px solid #f9fafb", color: b.endingCash < 0 ? "#dc2626" : "#9ca3af" }}>
-              <span>{fmtNum(b.endingCash, 2)} {b.currency}{b.endingCash < 0 ? " · debit" : ""}</span>
+              <span>
+                {fmtNum(b.endingCash, 2)} {b.currency}{b.endingCash < 0 ? " · debit" : ""}
+                {b.currency !== account.currency && (
+                  <span style={{ color: b.fxSource === "unknown" ? "#d97706" : "#c0c4cc", marginLeft: 6, fontSize: 10.5 }}
+                    title={`Rate source: ${b.fxSource}`}>
+                    {b.fxSource === "unknown" ? "rate unknown" : `@ ${fmtNum(b.fxRate, 4)}`}
+                  </span>
+                )}
+              </span>
               <span>{b.currency === account.currency ? "" : "= "}{fmtCcy(b.endingCash * b.fxRate, account.currency)}</span>
             </div>
           ))}
+          {(Math.abs(fxGap) > 0.5 || fxUnknown.length > 0) && (
+            <div style={{ fontSize: 10.5, color: "#b45309", padding: "3px 0 3px 16px" }}>
+              {fxUnknown.length > 0 ? `No FX rate found for ${fxUnknown.join(", ")} — add Conversion Rates to the Flex Query. ` : ""}
+              {Math.abs(fxGap) > 0.5 ? `IBKR's own total differs from the converted lines by ${fmtCcy(fxGap, account.currency)} (rounding of rates or timing).` : ""}
+            </div>
+          )}
 
           <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 10px", fontSize: 14, borderTop: "2px solid #e5e7eb", marginTop: 6, background: "#eff6ff", borderRadius: 5 }}>
             <span style={{ fontWeight: 700, color: "#374151" }}>Profit / Loss</span>

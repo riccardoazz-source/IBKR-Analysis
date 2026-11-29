@@ -133,7 +133,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
   const fx = useMemo(() => {
     const r: Record<string, number> = { [base]: 1 };
     [...dividends].sort((a, b) => +(a.date || 0) - +(b.date || 0)).forEach((d) => { if (d.fxRate) r[d.currency] = d.fxRate; });
-    Object.values(cashByCcy || {}).forEach((b) => { if (b.fxRate) r[b.currency] = b.fxRate; });
+    Object.values(cashByCcy || {}).forEach((b) => { if (b.fxRate && b.fxSource !== "unknown") r[b.currency] = b.fxRate; });
     positions.forEach((p) => { if (p.fxRate) r[p.currency] = p.fxRate; });
     return r;
   }, [dividends, cashByCcy, positions, base]);
