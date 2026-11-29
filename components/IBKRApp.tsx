@@ -22,6 +22,8 @@ const TAB_LABELS: Record<Tab, string> = {
 };
 
 /* ─── helpers ─── */
+// "20260101" → "01/01/2026"
+const fmtYmd = (s: string | null) => (s && /^\d{8}$/.test(s) ? `${s.slice(6, 8)}/${s.slice(4, 6)}/${s.slice(0, 4)}` : s ?? "");
 // Default view for a freshly loaded file: the sum when there is one, else the only account.
 const defaultAccountSel = (m: MultiAccountData) => (m.combined ? "all" : m.accounts[0].account.id);
 
@@ -94,7 +96,7 @@ function UploadModal({
                     <div style={{ flex: 1 }}>
                       <div style={{ fontWeight: 600, fontSize: 13, color: "#111827" }}>{p.name}</div>
                       <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 2 }}>
-                        {p.account_currency} · {p.from_date} → {p.to_date}
+                        {[p.account_currency, `${fmtYmd(p.from_date)} → ${fmtYmd(p.to_date)}`].filter(Boolean).join(" · ")}
                         {p.nav_ending != null && ` · ${fmtCcy(p.nav_ending, p.account_currency ?? "EUR")}`}
                       </div>
                     </div>
@@ -182,12 +184,13 @@ export default function IBKRApp() {
   const [dbOk, setDbOk] = useState(true);
 
   /* ── Portfolio API (server-side Neon) ── */
-  const loadPortfolios = useCallback(async () => {
+  const loadPortfolios = useCallback(async (): Promise<StoredPortfolio[] | null> => {
     try {
       const { configured, rows } = await portfolioApi.list();
       setDbOk(configured);
       setPortfolios(rows);
-    } catch { /* network error: keep whatever we had */ }
+      return rows;
+    } catch { return null; /* network error: keep whatever we had */ }
   }, []);
 
   const loadPortfolioById = useCallback(async (id: string) => {
@@ -244,9 +247,17 @@ export default function IBKRApp() {
   /* ── Init ── */
   useEffect(() => {
     (async () => {
-      await loadPortfolios();
-      const lastId = localStorage.getItem("ibkr_last_portfolio");
-      if (lastId) await loadPortfolioById(lastId);
+      const rows = await loadPortfolios();
+      // Open a portfolio straight away. The last one used is remembered per
+      // device (localStorage), so a phone or tablet that never opened one would
+      // land on the upload page; fall back to the most recently updated
+      // portfolio — the daily IBKR sync, normally.
+      let lastId: string | null = null;
+      try { lastId = localStorage.getItem("ibkr_last_portfolio"); } catch { /* storage blocked */ }
+      const pick = rows?.find((r) => r.id === lastId)?.id
+        ?? [...(rows ?? [])].sort((a, b) => (b.updated_at || b.created_at).localeCompare(a.updated_at || a.created_at))[0]?.id
+        ?? (rows == null ? lastId : null); // offline list: still try the remembered one
+      if (pick) await loadPortfolioById(pick);
       setInitLoading(false);
     })();
   }, [loadPortfolios, loadPortfolioById]);
@@ -399,7 +410,7 @@ export default function IBKRApp() {
                   >
                     <div style={{ fontWeight: 600, fontSize: 14, color: "#111827" }}>{p.name}</div>
                     <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 3 }}>
-                      {p.account_currency} · {p.from_date} → {p.to_date}
+                      {[p.account_currency, `${fmtYmd(p.from_date)} → ${fmtYmd(p.to_date)}`].filter(Boolean).join(" · ")}
                       {p.nav_ending != null && ` · NAV ${fmtCcy(p.nav_ending, p.account_currency ?? "EUR")}`}
                     </div>
                   </button>
@@ -521,7 +532,7 @@ export default function IBKRApp() {
                   >
                     <div style={{ fontWeight: 600, fontSize: 13, color: "#111827" }}>{p.name}</div>
                     <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 2 }}>
-                      {p.account_currency} · {p.from_date} → {p.to_date}
+                      {[p.account_currency, `${fmtYmd(p.from_date)} → ${fmtYmd(p.to_date)}`].filter(Boolean).join(" · ")}
                       {p.nav_ending != null && ` · ${fmtCcy(p.nav_ending, p.account_currency ?? "EUR")}`}
                     </div>
                   </button>
