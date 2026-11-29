@@ -1,6 +1,7 @@
 "use client";
 import { useState, useMemo } from "react";
 import { fmtCcy, fmtNum, fmtDate } from "@/lib/formatters";
+import Stat from "@/components/Stat";
 import type { ParsedData } from "@/lib/types";
 
 export default function TransactionsTab({ data }: { data: ParsedData }) {
@@ -45,8 +46,8 @@ export default function TransactionsTab({ data }: { data: ParsedData }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", gap: 8, background: "#f3f4f6", padding: 4, borderRadius: 10, width: "fit-content" }}>
-        <button className={`btn-s${section === "trades" ? " act" : ""}`} style={{ borderRadius: 7, padding: "7px 18px" }} onClick={() => setSection("trades")}>📈 Trading P&L</button>
-        <button className={`btn-s${section === "cash" ? " act" : ""}`} style={{ borderRadius: 7, padding: "7px 18px" }} onClick={() => setSection("cash")}>💸 Cash Transactions</button>
+        <button className={`btn-s${section === "trades" ? " act" : ""}`} style={{ padding: "6px 14px" }} onClick={() => setSection("trades")}>📈 Trading P&L</button>
+        <button className={`btn-s${section === "cash" ? " act" : ""}`} style={{ padding: "6px 14px" }} onClick={() => setSection("cash")}>💸 Cash Transactions</button>
       </div>
 
       {section === "trades" && (
@@ -59,30 +60,18 @@ export default function TransactionsTab({ data }: { data: ParsedData }) {
             </div>
           ) : (
             <>
-              <div style={{ background: totalRealizedBase >= 0 ? "linear-gradient(135deg,#f0fdf4,#dcfce7)" : "linear-gradient(135deg,#fef2f2,#fee2e2)", border: `1px solid ${totalRealizedBase >= 0 ? "#86efac" : "#fca5a5"}`, borderRadius: 12, padding: 20, display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-                <div>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 6 }}>Total Realized P&L</div>
-                  <div style={{ fontSize: 36, fontWeight: 800, color: totalRealizedBase >= 0 ? "#16a34a" : "#dc2626", lineHeight: 1 }}>{totalRealizedBase >= 0 ? "▲" : "▼"} {fmtCcy(Math.abs(totalRealizedBase), account.currency)}</div>
-                  <div style={{ fontSize: 12, color: "#6b7280", marginTop: 6 }}>
-                    Already net of commissions
-                    <span style={{ marginLeft: 12, color: "#9ca3af" }}>
-                      Commissions paid: {fmtCcy(totalCommBase, account.currency)}
-                      {!commFromTrades && Math.abs(totalCommBase) > 0.005 ? " · account total" : ""}
-                    </span>
-                  </div>
-                </div>
-                <div style={{ display: "flex", gap: 12, textAlign: "center", flexWrap: "wrap" }}>
-                  {[
-                    { v: realizedBySymbol.filter((r) => r.totalPnlBase > 0).length, l: "Profitable", c: "#16a34a" },
-                    { v: realizedBySymbol.filter((r) => r.totalPnlBase < 0).length, l: "Loss-making", c: "#dc2626" },
-                    { v: trades.length, l: "Total trades", c: "#374151" },
-                  ].map(({ v, l, c }) => (
-                    <div key={l} style={{ background: "rgba(255,255,255,.7)", borderRadius: 8, padding: "10px 16px" }}>
-                      <div style={{ fontSize: 22, fontWeight: 700, color: c }}>{v}</div>
-                      <div style={{ fontSize: 11, color: "#6b7280" }}>{l}</div>
-                    </div>
-                  ))}
-                </div>
+              {/* Same stat cards as every other tab */}
+              <div className="g4">
+                <Stat
+                  label="Total realized P&L"
+                  value={`${totalRealizedBase >= 0 ? "▲" : "▼"} ${fmtCcy(Math.abs(totalRealizedBase), account.currency)}`}
+                  color={totalRealizedBase >= 0 ? "#16a34a" : "#dc2626"}
+                  size="lg"
+                  sub={`net of commissions · paid ${fmtCcy(totalCommBase, account.currency)}${!commFromTrades && Math.abs(totalCommBase) > 0.005 ? " (account total)" : ""}`}
+                />
+                <Stat label="Profitable" value={String(realizedBySymbol.filter((r) => r.totalPnlBase > 0).length)} color="#16a34a" sub="symbols closed in profit" />
+                <Stat label="Loss-making" value={String(realizedBySymbol.filter((r) => r.totalPnlBase < 0).length)} color="#dc2626" sub="symbols closed at a loss" />
+                <Stat label="Total trades" value={String(trades.length)} sub="executions in the period" />
               </div>
 
               {symbolsWithPnl.length > 0 && (
