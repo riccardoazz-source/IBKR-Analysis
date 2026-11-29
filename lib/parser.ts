@@ -19,13 +19,12 @@ export function parseIBDateTime(s: string | null | undefined): Date | null {
 }
 
 // ChangeInNAV components that shift the NAV but get no dedicated row in the
-// reconciliation. They are folded into "other" so they cannot silently vanish.
+// reconciliation (accruals have their own, below). They are folded into
+// "other" so they cannot silently vanish.
 // Deliberately excluded: depositsWithdrawals / assetTransfers / internalTransfers
 // (rebuilt from cash transactions) and mtm / changeInUnrealized (would double
 // count against the trade- and position-derived P&L).
 const NAV_EXTRA = [
-  "changeInDividendAccruals",
-  "changeInInterestAccruals",
   "paymentInLieuOfDividends",
   "corporateActionProceeds",
   "advisorFees",
@@ -157,6 +156,8 @@ function parseStatements(all: Element[]): ParsedData {
     realized: 0,
     fxTranslation: 0,
     otherFees: 0,
+    dividendAccruals: 0,
+    interestAccruals: 0,
     other: 0,
   };
 
@@ -187,10 +188,12 @@ function parseStatements(all: Element[]): ParsedData {
     nav.other +=
       parseFloat(nv.getAttribute("other") || "0") +
       parseFloat(nv.getAttribute("netFxTrading") || "0");
+    // Dividends declared and past ex-date but unpaid are already in NAV: their
+    // own lines, so the reconciliation can name them.
+    nav.dividendAccruals += parseFloat(nv.getAttribute("changeInDividendAccruals") || "0") || 0;
+    nav.interestAccruals += parseFloat(nv.getAttribute("changeInInterestAccruals") || "0") || 0;
     // These move the NAV but have no line of their own. Dropping them silently is
-    // what turns a small real effect into an unexplained reconciliation gap —
-    // dividend and interest accruals in particular, which a margin account with
-    // distributing ETFs carries all the time.
+    // what turns a small real effect into an unexplained reconciliation gap.
     NAV_EXTRA.forEach((k) => {
       const v = parseFloat(nv.getAttribute(k) || "0");
       if (isFinite(v)) nav.other += v;

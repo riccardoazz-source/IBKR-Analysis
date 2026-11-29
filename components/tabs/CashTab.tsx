@@ -105,6 +105,8 @@ export default function CashTab({ data }: { data: ParsedData }) {
     realizedPnL +
     unrealizedPnL +
     (nav.fxTranslation || 0) +
+    (nav.dividendAccruals || 0) +
+    (nav.interestAccruals || 0) +
     (nav.otherFees || 0) +
     (nav.other || 0);
   const reconDiff = nav.endingValue - reconComputed;
@@ -202,9 +204,19 @@ export default function CashTab({ data }: { data: ParsedData }) {
               <span className="pos" style={{ fontWeight: 500 }}>{fmtCcy(v as number, account.currency)}</span>
             </div>
           ))}
+          {/* Accruals: declared (or accrued) and already in NAV, cash not in yet */}
+          {[
+            ["Dividend accruals", nav.dividendAccruals, "declared, not yet paid"],
+            ["Interest accruals", (nav.interestAccruals || 0) > 0 ? nav.interestAccruals : 0, "accrued, not yet credited"],
+          ].filter((r) => Math.abs((r[1] as number) || 0) > 0.005).map(([l, v, note]) => (
+            <div key={String(l)} style={{ display: "flex", justifyContent: "space-between", padding: "4px 0 4px 8px", fontSize: 13, borderBottom: "1px solid #f9fafb" }}>
+              <span style={{ color: "#6b7280" }}>{l} <span style={{ fontSize: 10.5, color: "#9ca3af" }}>· {note}</span></span>
+              <span className={(v as number) >= 0 ? "pos" : "neg"} style={{ fontWeight: 500 }}>{fmtCcy(v as number, account.currency)}</span>
+            </div>
+          ))}
 
           <div style={{ fontSize: 10, fontWeight: 700, color: "#dc2626", textTransform: "uppercase", letterSpacing: ".05em", padding: "8px 0 3px" }}>▼ Costs</div>
-          {[["Withholding tax", nav.withholdingTax], ["Margin interest", nav.interest < 0 ? nav.interest : 0]].filter((r) => Math.abs((r[1] as number) || 0) > 0.005).map(([l, v]) => (
+          {[["Withholding tax", nav.withholdingTax], ["Margin interest", nav.interest < 0 ? nav.interest : 0], ["Interest accrued, not yet charged", (nav.interestAccruals || 0) < 0 ? nav.interestAccruals : 0]].filter((r) => Math.abs((r[1] as number) || 0) > 0.005).map(([l, v]) => (
             <div key={String(l)} style={{ display: "flex", justifyContent: "space-between", padding: "4px 0 4px 8px", fontSize: 13, borderBottom: "1px solid #f9fafb" }}>
               <span style={{ color: "#6b7280" }}>{l}</span>
               <span className="neg" style={{ fontWeight: 500 }}>{fmtCcy(v as number, account.currency)}</span>

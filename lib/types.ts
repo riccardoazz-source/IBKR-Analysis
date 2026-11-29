@@ -70,6 +70,10 @@ export interface NAVSummary {
   realized: number;
   fxTranslation: number;
   otherFees: number;
+  /** change in dividends declared and past ex-date but not yet paid */
+  dividendAccruals: number;
+  /** change in interest accrued but not yet credited or charged */
+  interestAccruals: number;
   other: number;
 }
 
