@@ -210,16 +210,19 @@ function parseStatements(all: Element[]): ParsedData {
   // just one ChangeInNAV, so the per-statement fallback below only yields a daily
   // curve when the export happens to hold one statement per day.
   const eqMap: Record<string, number> = {};
+  const eqCash: Record<string, number> = {};
   all.forEach((s) => {
     s.querySelectorAll("EquitySummaryByReportDateInBase").forEach((el) => {
       const d = el.getAttribute("reportDate") || "";
       const total = parseFloat(el.getAttribute("total") || "NaN");
       if (d && isFinite(total)) eqMap[d] = total;
+      const cash = parseFloat(el.getAttribute("cash") ?? "NaN");
+      if (d && isFinite(cash)) eqCash[d] = cash;
     });
   });
   const navSource = Object.keys(eqMap).length >= 2 ? eqMap : navMap;
   const dailyNav: DailyNavPoint[] = Object.entries(navSource)
-    .map(([d, total]) => ({ date: parseIBDate(d)!, total }))
+    .map(([d, total]): DailyNavPoint => (navSource === eqMap && d in eqCash ? { date: parseIBDate(d)!, total, cash: eqCash[d] } : { date: parseIBDate(d)!, total }))
     .filter((p) => p.date && isFinite(p.total))
     .sort((a, b) => +a.date - +b.date);
 
@@ -478,16 +481,21 @@ function combineDailyNav(series: DailyNavPoint[][]): DailyNavPoint[] {
   const dates = [...new Set(series.flatMap((s) => s.map((p) => +p.date)))].sort((a, b) => a - b);
   const idx = series.map(() => 0);
   const last = series.map(() => 0);
+  const lastCash = series.map(() => 0 as number | undefined);
   return dates.map((ts) => {
     let total = 0;
+    let cash: number | undefined = 0;
     series.forEach((s, i) => {
       while (idx[i] < s.length && +s[idx[i]].date <= ts) {
         last[i] = s[idx[i]].total;
+        lastCash[i] = s[idx[i]].cash;
         idx[i]++;
       }
       total += last[i];
+      // summed only when every account reports its cash
+      cash = cash == null || lastCash[i] == null ? undefined : cash + lastCash[i]!;
     });
-    return { date: new Date(ts), total };
+    return cash == null ? { date: new Date(ts), total } : { date: new Date(ts), total, cash };
   });
 }
 

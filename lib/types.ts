@@ -69,6 +69,8 @@ export interface Transfer {
 export interface DailyNavPoint {
   date: Date;
   total: number;
+  /** cash in the base currency that day (negative = margin debt), from the Equity Summary; absent with other sources */
+  cash?: number;
 }
 
 export interface NAVSummary {
