@@ -1,8 +1,7 @@
 {
   "crons": [
-    {
-      "path": "/api/flex",
-      "schedule": "0 12 * * *"
-    }
+    { "path": "/api/flex", "schedule": "0 12 * * *" },
+    { "path": "/api/flex?ifStale=1", "schedule": "0 15 * * *" },
+    { "path": "/api/flex?ifStale=1&run=3", "schedule": "0 19 * * *" }
   ]
 }

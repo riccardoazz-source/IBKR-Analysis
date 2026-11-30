@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { gzipSync, gunzipSync } from "zlib";
 import {
-  FLEX_BASE, parseSendResponse, classifyStatement, flexFileName, planWindows, stitchStatements, todayYmd,
+  FLEX_BASE, parseSendResponse, classifyStatement, isRetryCode, flexFileName, planWindows, stitchStatements, todayYmd,
   isSettled, sectionNames, missingSections,
 } from "@/lib/flex";
 import {
@@ -28,6 +28,7 @@ import { metaFromXml } from "@/lib/upload";
 //   GET  ?probe=1  → { configured }  (the app uses it to decide whether to show the button)
 //   GET            → cron path: needs "Authorization: Bearer <CRON_SECRET>", which
 //                    Vercel adds on its own when CRON_SECRET is set on the project
+//   GET ?ifStale=1 → back-up cron runs: skip when a run succeeded in the last 8h
 //   POST           → the in-app button: same-origin only, with a cooldown
 //   ?rebuild=1     → ignore the archive and fetch every window from IBKR again
 //
@@ -41,6 +42,7 @@ export const maxDuration = 300;
 
 const UA = "IBKR-Analysis/1.0 (Flex Web Service client)";
 const COOLDOWN_MS = 10 * 60 * 1000;
+const STALE_MS = 8 * 60 * 60 * 1000;
 const DEFAULT_NAME = "IBKR · auto";
 // Live fetches per run, at ~15–25s each, kept well inside maxDuration. Archived
 // windows cost nothing, so only a first run over many years can come near this.
@@ -85,7 +87,34 @@ async function ibkrGet(url: string): Promise<string> {
   return r.text();
 }
 
+// IBKR's "try again shortly" (1001 and kin, see RETRY_CODES) can come back from
+// SendRequest itself or last through every poll of one reference: start over
+// with a fresh request, waiting longer each time, while the run has time left.
+const RETRY_WAITS_MS = [15000, 30000, 45000, 60000];
+const RUN_BUDGET_MS = 250 * 1000; // inside maxDuration, with room to stitch and save
+let runStarted = 0;
+
 async function fetchWindow(token: string, queryId: string, w: { fd: string; td: string }): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fetchWindowOnce(token, queryId, w);
+    } catch (e) {
+      const transient = e instanceof FlexError ? isRetryCode(e.code) : e instanceof PendingTooLong;
+      const wait = RETRY_WAITS_MS[attempt];
+      if (!transient || wait == null || Date.now() - runStarted + wait + 30000 > RUN_BUDGET_MS) {
+        if (transient && e instanceof FlexError) {
+          throw new FlexError(e.code, `${e.message} (still failing after ${attempt + 1} tries over ${Math.round((Date.now() - runStarted) / 1000)}s — IBKR's side; the next scheduled run will try again)`);
+        }
+        throw e;
+      }
+      await sleep(wait);
+    }
+  }
+}
+
+class PendingTooLong extends Error {}
+
+async function fetchWindowOnce(token: string, queryId: string, w: { fd: string; td: string }): Promise<string> {
   const t = encodeURIComponent(token);
   const send = `${FLEX_BASE}/SendRequest?t=${t}&q=${encodeURIComponent(queryId)}&fd=${w.fd}&td=${w.td}&v=3`;
   const ack = parseSendResponse(await ibkrGet(send));
@@ -99,7 +128,7 @@ async function fetchWindow(token: string, queryId: string, w: { fd: string; td: 
     if (res.status === "error") throw new FlexError(res.code, res.message);
     // pending: still generating, or rate-limited — ask again after the gap
   }
-  throw new Error(`IBKR had not finished generating ${w.fd}–${w.td} after ~50s — try again in a minute`);
+  throw new PendingTooLong(`IBKR had not finished generating ${w.fd}–${w.td} after ~50s — try again in a minute`);
 }
 
 // Where the history starts. Explicit setting first; otherwise the earliest start
@@ -125,6 +154,7 @@ export async function POST(req: NextRequest) {
 }
 
 async function refresh(req: NextRequest) {
+  runStarted = Date.now();
   const who = authorized(req);
   if (!who) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!configured()) {
@@ -138,6 +168,14 @@ async function refresh(req: NextRequest) {
   try {
     const existing = await findPortfolioByName(name);
 
+    // The later daily runs are back-ups for a failed first one: nothing to do
+    // when a run already succeeded in the last hours.
+    if (existing && req.nextUrl.searchParams.get("ifStale") === "1") {
+      const age = Date.now() - Date.parse(existing.updated_at);
+      if (isFinite(age) && age < STALE_MS) {
+        return NextResponse.json({ ok: true, skipped: `refreshed ${Math.round(age / 60000)} min ago`, portfolioId: existing.id });
+      }
+    }
     if (existing && who === "app" && !force) {
       const age = Date.now() - Date.parse(existing.updated_at);
       if (isFinite(age) && age < COOLDOWN_MS) {

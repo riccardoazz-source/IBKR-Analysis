@@ -46,6 +46,8 @@ export function parseSendResponse(xml: string): FlexAck {
 // limit (1018: one request per second, ten per minute).
 const RETRY_CODES = new Set(["1001", "1004", "1005", "1006", "1007", "1008", "1009", "1018", "1019", "1021"]);
 
+export const isRetryCode = (code: string) => RETRY_CODES.has(code);
+
 /** Response to GetStatement: the statement, "not ready yet", or an error. */
 export function classifyStatement(xml: string): FlexStatementStatus {
   if (/<FlexQueryResponse[\s>]/.test(xml)) return { status: "ok" };
