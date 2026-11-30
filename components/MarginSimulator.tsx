@@ -269,7 +269,7 @@ export default function MarginSimulator({ data }: { data: ParsedData }) {
               <div style={{ fontSize: 26, fontWeight: 700, color: borrowNow > 0 ? "#15803d" : "#b91c1c" }}>{fmtCcy(borrowNow, base)}</div>
               <div style={{ fontSize: 12, color: "#4b5563" }}>
                 {borrowNow > 0
-                  ? <>and still take a −{surviveX}% fall without a margin call · leverage {fmtNum(afterSafe.mkt / afterSafe.nlv, 2)}x, debt {fmtCcy(Math.max(0, afterSafe.mkt - afterSafe.nlv), base)}</>
+                  ? <>and still take a −{surviveX}% fall without a margin call · leverage {fmtNum(afterSafe.mkt / afterSafe.nlv, 2)}x, debt {fmtCcy(Math.max(0, borrowNow - cash), base)}</>
                   : <>Already past that: today a fall of −{pct(md)} would bring a margin call. Lower the target or see Deposit below.</>}
               </div>
             </div>
