@@ -1,12 +1,13 @@
 "use client";
 import { useMemo } from "react";
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
+import { ComposedChart, Area, Line, ReferenceLine, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import Stat from "@/components/Stat";
 import { fmtCcy, fmtNum, fmtDate, fmtMY } from "@/lib/formatters";
 import { analyzeLeverage } from "@/lib/leverage";
 import type { ParsedData } from "@/lib/types";
 
 const RED = "#dc2626";
+const LTV = "#2563eb";
 
 // Margin debt over the period: how much, when, what it cost and what it earned.
 export default function LeverageCard({ data }: { data: ParsedData }) {
@@ -42,7 +43,12 @@ export default function LeverageCard({ data }: { data: ParsedData }) {
     );
   }
 
-  const chart = res.days.map((d) => ({ ts: +d.date, debt: +d.debt.toFixed(2), lev: d.leverage }));
+  const chart = res.days.map((d) => ({ ts: +d.date, debt: +d.debt.toFixed(2), lev: +Math.max(0, d.leverage).toFixed(3) }));
+  // LTV axis from 0 (all cash) through 1x (no debt) to the highest, in clean steps
+  const levMax = Math.max(1, ...chart.map((c) => c.lev));
+  const levStep = levMax > 2 ? 0.5 : 0.25;
+  const levTop = Math.ceil(levMax / levStep) * levStep;
+  const levTicks = Array.from({ length: Math.round(levTop / levStep) + 1 }, (_, i) => +(i * levStep).toFixed(2));
   const months = res.months.filter((m) => m.maxDebt > 0.5 || m.interest < -0.005);
   const good = res.net >= 0;
 
@@ -87,18 +93,26 @@ export default function LeverageCard({ data }: { data: ParsedData }) {
       </div>
 
       <ResponsiveContainer width="100%" height={170}>
-        <AreaChart data={chart} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
+        <ComposedChart data={chart} margin={{ top: 4, right: 0, left: 0, bottom: 4 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
           <XAxis dataKey="ts" type="number" scale="time" domain={["dataMin", "dataMax"]} ticks={ticks} tickFormatter={(v: number) => new Date(v).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}
             tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} minTickGap={30} />
-          <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} width={55} axisLine={false} tickLine={false} tickFormatter={(v: number) => fmtNum(v, 0)} />
+          <YAxis yAxisId="debt" tick={{ fontSize: 10, fill: "#9ca3af" }} width={50} axisLine={false} tickLine={false} tickFormatter={(v: number) => fmtNum(v, 0)} />
+          <YAxis yAxisId="lev" orientation="right" domain={[0, levTop]} ticks={levTicks} allowDataOverflow
+            tick={{ fontSize: 10, fill: LTV }} width={40} axisLine={false} tickLine={false} tickFormatter={(v: number) => `${fmtNum(v, 2)}x`} />
           <Tooltip
             labelFormatter={(v: number) => fmtDate(new Date(v))}
-            formatter={(v: number, _n: string, p: { payload?: { lev: number } }) => [`${fmtCcy(v, base)} · ${fmtNum(p.payload?.lev ?? 0, 2)}x`, "Debt · leverage"]}
+            formatter={(v: number, name: string) => (name === "lev" ? [`${fmtNum(v, 2)}x`, "LTV (positions ÷ NAV)"] : [fmtCcy(v, base), "Debt"])}
             contentStyle={{ borderRadius: 8, fontSize: 12, border: "1px solid #e5e7eb" }} />
-          <Area type="stepAfter" dataKey="debt" stroke={RED} strokeWidth={1.5} fill={RED} fillOpacity={0.15} isAnimationActive={false} />
-        </AreaChart>
+          <Area yAxisId="debt" type="stepAfter" dataKey="debt" stroke={RED} strokeWidth={1.5} fill={RED} fillOpacity={0.15} isAnimationActive={false} />
+          <ReferenceLine yAxisId="lev" y={1} stroke={LTV} strokeDasharray="3 3" strokeOpacity={0.5} />
+          <Line yAxisId="lev" type="stepAfter" dataKey="lev" stroke={LTV} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+        </ComposedChart>
       </ResponsiveContainer>
+      <div style={{ display: "flex", gap: 14, fontSize: 11, color: "#6b7280", margin: "2px 0 4px" }}>
+        <span><span style={{ color: RED }}>■</span> Debt ({base}, left)</span>
+        <span><span style={{ color: LTV }}>━</span> LTV = positions ÷ NAV (right) · highest {fmtNum(Math.max(...res.days.map((d) => d.leverage)), 2)}x</span>
+      </div>
       <div style={{ fontSize: 10.5, color: "#9ca3af", margin: "2px 0 12px" }}>
         Borrowed from IBKR each day (cash below zero, all currencies netted in {base}). A debt in one currency held
         against cash in another still pays interest, so the interest can exceed what this curve suggests.
