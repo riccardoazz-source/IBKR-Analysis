@@ -83,6 +83,13 @@ export function ensureSchema(): Promise<void> {
         exposure   text        NOT NULL,
         updated_at timestamptz NOT NULL DEFAULT now()
       )`;
+    // Small app settings as JSON by key (the margin simulator's rates, …).
+    await q`
+      CREATE TABLE IF NOT EXISTS ibkr_settings (
+        key        text        PRIMARY KEY,
+        value      jsonb       NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`;
   })().catch((e) => { ready = null; throw e; });
   return ready;
 }
@@ -124,6 +131,21 @@ export async function getExposureOverrides(): Promise<Record<string, string>> {
   await ensureSchema();
   const rows = (await sql().query(`SELECT key, exposure FROM ibkr_exposure_overrides`)) as { key: string; exposure: string }[];
   return Object.fromEntries(rows.map((r) => [r.key, r.exposure]));
+}
+
+export async function getSetting<T = unknown>(key: string): Promise<T | null> {
+  await ensureSchema();
+  const rows = (await sql().query(`SELECT value FROM ibkr_settings WHERE key = $1`, [key])) as { value: T }[];
+  return rows[0]?.value ?? null;
+}
+
+export async function setSetting(key: string, value: unknown): Promise<void> {
+  await ensureSchema();
+  await sql().query(
+    `INSERT INTO ibkr_settings (key, value) VALUES ($1, $2::jsonb)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [key, JSON.stringify(value)],
+  );
 }
 
 /** exposure null removes the override, returning the holding to automatic classification. */

@@ -47,3 +47,11 @@ CREATE TABLE IF NOT EXISTS ibkr_account_names (
   name       text        NOT NULL,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Small app settings as JSON by key (the margin simulator's rates and the
+-- margin figures read from IBKR).
+CREATE TABLE IF NOT EXISTS ibkr_settings (
+  key        text        PRIMARY KEY,
+  value      jsonb       NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);

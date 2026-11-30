@@ -13,6 +13,7 @@ import BenchmarksTab from "@/components/tabs/BenchmarksTab";
 import DividendsTab from "@/components/tabs/DividendsTab";
 import ForecastTab from "@/components/tabs/ForecastTab";
 import LeverageCard from "@/components/LeverageCard";
+import MarginSimulator from "@/components/MarginSimulator";
 import StackTables from "@/components/StackTables";
 import type { ParsedData, Benchmarks, StoredPortfolio } from "@/lib/types";
 
@@ -622,7 +623,13 @@ export default function IBKRApp() {
         {tab === "benchmarks"    && <BenchmarksTab data={data} benchmarks={benchmarks} setBenchmarks={setBenchmarks} />}
         {tab === "dividends"     && <DividendsTab data={data} />}
         {tab === "forecast"      && <ForecastTab data={data} />}
-        {tab === "margin"        && <LeverageCard data={data} />}
+        {tab === "margin"        && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <MarginSimulator data={data} />
+            <div className="st" style={{ margin: "8px 0 0" }}>History</div>
+            <LeverageCard data={data} />
+          </div>
+        )}
       </div>
 
       {/* Upload modal (also shown while viewing data) */}
