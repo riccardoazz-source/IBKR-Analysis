@@ -25,7 +25,18 @@ export default function OverviewTab({ data }: { data: ParsedData; benchmarks?: B
   const debitBase = debitCcys.reduce((s, b) => s + b.endingCash * b.fxRate, 0);
   const ltvLabel = marginEUR > 0 ? "⚠ leverage" : debitCcys.length ? "FX debit balance" : "no debt";
   const ltvColor = marginEUR > 0 ? "#d97706" : debitCcys.length ? "#0891b2" : "#16a34a";
-  const total = grossExposure || 1;
+  // Weights are shares of the NAV, as in the allocation card: positions plus
+  // cash make 100%, and with margin debt the positions sum above it.
+  const cashBase = data.cashBaseTotal ?? Object.values(data.cashByCcy || {}).reduce((s, b) => s + b.endingCash * b.fxRate, 0);
+  const posValue = positions.reduce((s, p) => s + p.positionValue * p.fxRate, 0);
+  // IBKR's NAV also holds accruals (dividends declared, interest): shown as
+  // their own line so the rows add up to the NAV in the header.
+  const otherBase = nav.endingValue ? nav.endingValue - posValue - cashBase : 0;
+  const hasOther = Math.abs(otherBase) > 0.5;
+  const navTotal = posValue + cashBase + (hasOther ? otherBase : 0);
+  const wBase = navTotal > 0 ? navTotal : grossExposure || 1;
+  const pnlTotal = positions.reduce((s, p) => s + p.unrealizedPnlBase, 0);
+  const costTotal = positions.reduce((s, p) => s + Math.abs(p.costBasisBase), 0);
 
 
   const transferNet = data.accountTransferTotal || 0;
@@ -78,7 +89,7 @@ export default function OverviewTab({ data }: { data: ParsedData; benchmarks?: B
                 <th style={{ textAlign: "right" }}>Value</th>
                 <th style={{ textAlign: "right" }}>P&amp;L</th>
                 <th style={{ textAlign: "right" }}>P&amp;L%</th>
-                <th style={{ textAlign: "right" }}>Wt%</th>
+                <th style={{ textAlign: "right" }}>% NAV</th>
               </tr>
             </thead>
             <tbody>
@@ -96,11 +107,42 @@ export default function OverviewTab({ data }: { data: ParsedData; benchmarks?: B
                     <td style={{ textAlign: "right", fontWeight: 700 }}>{fmtCcy(p.positionValue * p.fxRate, account.currency)}</td>
                     <td style={{ textAlign: "right" }} className={p.unrealizedPnlBase >= 0 ? "pos" : "neg"}>{fmtCcy(p.unrealizedPnlBase, account.currency)}</td>
                     <td style={{ textAlign: "right" }} className={pp != null && pp >= 0 ? "pos" : "neg"}>{fmtPct(pp)}</td>
-                    <td style={{ textAlign: "right", color: "#9ca3af" }}>{fmtNum(Math.abs(p.positionValue * p.fxRate) / total * 100, 2)}%</td>
+                    <td style={{ textAlign: "right", color: "#9ca3af" }}>{fmtNum((p.positionValue * p.fxRate) / wBase * 100, 2)}%</td>
                   </tr>
                 );
               })}
             </tbody>
+            <tfoot>
+              <tr>
+                <td>Positions</td><td></td><td></td>
+                <td style={{ textAlign: "right" }}>{fmtCcy(posValue, account.currency)}</td>
+                <td style={{ textAlign: "right" }} className={pnlTotal >= 0 ? "pos" : "neg"}>{fmtCcy(pnlTotal, account.currency)}</td>
+                <td style={{ textAlign: "right" }} className={pnlTotal >= 0 ? "pos" : "neg"}>{fmtPct(costTotal > 0 ? pnlTotal / costTotal : null)}</td>
+                <td style={{ textAlign: "right" }}>{fmtNum(posValue / wBase * 100, 2)}%</td>
+              </tr>
+              {Math.abs(cashBase) > 0.005 && (
+                <tr>
+                  <td style={{ color: cashBase < 0 ? "#dc2626" : undefined }}>{cashBase < 0 ? "Cash · margin debt" : "Cash"}</td><td></td><td></td>
+                  <td style={{ textAlign: "right" }} className={cashBase < 0 ? "neg" : undefined}>{fmtCcy(cashBase, account.currency)}</td>
+                  <td></td><td></td>
+                  <td style={{ textAlign: "right" }} className={cashBase < 0 ? "neg" : undefined}>{fmtNum(cashBase / wBase * 100, 2)}%</td>
+                </tr>
+              )}
+              {hasOther && (
+                <tr>
+                  <td>Accruals &amp; other</td><td></td><td></td>
+                  <td style={{ textAlign: "right" }}>{fmtCcy(otherBase, account.currency)}</td>
+                  <td></td><td></td>
+                  <td style={{ textAlign: "right" }}>{fmtNum(otherBase / wBase * 100, 2)}%</td>
+                </tr>
+              )}
+              <tr>
+                <td>NAV</td><td></td><td></td>
+                <td style={{ textAlign: "right" }}>{fmtCcy(navTotal, account.currency)}</td>
+                <td></td><td></td>
+                <td style={{ textAlign: "right" }}>100,00%</td>
+              </tr>
+            </tfoot>
           </table></div>
         </div>
 
@@ -123,7 +165,7 @@ export default function OverviewTab({ data }: { data: ParsedData; benchmarks?: B
           </div>
 
           <AllocationCard positions={positions} currency={account.currency}
-            cash={data.cashBaseTotal ?? Object.values(data.cashByCcy || {}).reduce((s, b) => s + b.endingCash * b.fxRate, 0)} />
+            cash={cashBase} other={hasOther ? otherBase : 0} />
         </div>
       </div>
     </div>

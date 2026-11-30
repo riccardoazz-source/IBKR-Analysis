@@ -33,11 +33,13 @@ const SAVE_AFTER_MS = 700;
 
 const clean = (v: string | null | undefined) => (v && v.trim() ? v.trim().slice(0, 60) : null);
 
-export default function AllocationCard({ positions, currency, cash = 0 }: {
+export default function AllocationCard({ positions, currency, cash = 0, other = 0 }: {
   positions: Position[];
   currency: string;
   /** cash in the base currency, all currencies netted; negative when borrowing on margin */
   cash?: number;
+  /** what IBKR's NAV holds beyond positions and cash: dividend and interest accruals, mainly */
+  other?: number;
 }) {
   // category: what each holding is exposed to · subcategory: the user's own
   // second label (often a strategy like "Options" that spans categories) ·
@@ -91,7 +93,8 @@ export default function AllocationCard({ positions, currency, cash = 0 }: {
   // without distorting everyone else's percentage.
   const posTotal = rows.reduce((s, r) => s + r.value, 0);
   const hasCash = Math.abs(cash) > 0.005;
-  const navBase = posTotal + (hasCash ? cash : 0);
+  const hasOther = Math.abs(other) > 0.5;
+  const navBase = posTotal + (hasCash ? cash : 0) + (hasOther ? other : 0);
   const gross = navBase > 0 ? navBase : rows.reduce((s, r) => s + Math.abs(r.value), 0) || 1;
 
   const NO_SUB = "No subcategory";
@@ -104,8 +107,11 @@ export default function AllocationCard({ positions, currency, cash = 0 }: {
       if (!m.has(g)) m.set(g, new Map());
       // the same security held in two accounts is one line
       const items = m.get(g)!;
-      const prev = items.get(r.key);
-      if (prev) prev.value += r.value; else items.set(r.key, { ...r });
+      // keyed by listing too: one fund traded on two exchanges (same ISIN,
+      // two tickers) shows both tickers instead of hiding one inside the other
+      const k = `${r.key}|${r.p.symbol}`;
+      const prev = items.get(k);
+      if (prev) prev.value += r.value; else items.set(k, { ...r });
     });
     const byAbs = <T extends { value: number }>(a: T, b: T) => Math.abs(b.value) - Math.abs(a.value);
     return [...m.entries()].map(([name, items]) => {
@@ -269,7 +275,7 @@ export default function AllocationCard({ positions, currency, cash = 0 }: {
                 // view, category in the subcategory view
                 const tag = view === "category" ? r.sub : r.parent;
                 return (
-                  <span key={r.key} style={{ whiteSpace: "nowrap" }}>
+                  <span key={`${r.key}|${r.p.symbol}`} style={{ whiteSpace: "nowrap" }}>
                     <strong style={{ color: "#374151", fontWeight: 600 }}>{r.p.symbol}</strong>
                     {r.p.position < 0 ? " (short)" : ""} {fmtNum(Math.abs(r.value) / gross * 100, 1)}%
                     {tag && <span style={{ color: "#9ca3af" }}> · {tag}</span>}
@@ -299,6 +305,21 @@ export default function AllocationCard({ positions, currency, cash = 0 }: {
         </div>
       )}
 
+      {!editing && hasOther && (
+        <div style={{ padding: "6px 0", borderBottom: "1px solid #f3f4f6" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, gap: 8 }}>
+            <span style={{ minWidth: 0 }}>
+              <span style={{ color: "#ea580c", marginRight: 5 }}>●</span>
+              <span style={{ color: "#374151", fontWeight: 600 }}>Accruals &amp; other</span>
+            </span>
+            <span style={{ fontWeight: 700, flexShrink: 0 }}>{fmtNum(other / gross * 100, 1)}%</span>
+          </div>
+          <div style={{ fontSize: 11, color: "#6b7280", marginTop: 3, paddingLeft: 14 }}>
+            {fmtCcy(other, currency)}<span style={{ color: "#9ca3af" }}> · dividends declared and not paid yet, interest accrued</span>
+          </div>
+        </div>
+      )}
+
       {editing && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", gap: 6, fontSize: 10, fontWeight: 700, color: "#9ca3af", textTransform: "uppercase", letterSpacing: ".05em" }}>
@@ -315,7 +336,7 @@ export default function AllocationCard({ positions, currency, cash = 0 }: {
               <div key={r.key}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, flexWrap: "wrap" }}>
                   <div style={{ flex: "0 0 auto", minWidth: 58 }}>
-                    <div style={{ fontWeight: 700 }}>{r.p.symbol}</div>
+                    <div style={{ fontWeight: 700 }}>{[...new Set(rows.filter((x) => x.key === r.key).map((x) => x.p.symbol))].join(" / ")}</div>
                     <div style={{ fontSize: 9.5 }}>
                       {badge(r.key) ?? (
                         <span style={{ color: r.source === "override" ? "#2563eb" : "#9ca3af" }}>
