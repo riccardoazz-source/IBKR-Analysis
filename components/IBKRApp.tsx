@@ -310,6 +310,15 @@ export default function IBKRApp() {
   /* ── Refresh from IBKR (Flex Web Service) ── */
   const [flexConfigured, setFlexConfigured] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // seconds since the refresh started: IBKR can take minutes when it is busy
+  const [refreshSecs, setRefreshSecs] = useState(0);
+  useEffect(() => {
+    if (!refreshing) return;
+    setRefreshSecs(0);
+    const t0 = Date.now();
+    const id = setInterval(() => setRefreshSecs(Math.round((Date.now() - t0) / 1000)), 1000);
+    return () => clearInterval(id);
+  }, [refreshing]);
   useEffect(() => {
     fetch("/api/flex?probe=1")
       .then((r) => r.json())
@@ -321,7 +330,8 @@ export default function IBKRApp() {
     setRefreshing(true);
     try {
       const r = await fetch("/api/flex", { method: "POST" });
-      const j = (await r.json()) as { error?: string; portfolioId?: string };
+      // A timed-out function answers with an HTML page, not JSON.
+      const j = (await r.json().catch(() => ({ error: r.status === 504 ? "the server ran out of time waiting for IBKR (busy) — try again later" : `HTTP ${r.status}` }))) as { error?: string; portfolioId?: string };
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
       await loadPortfolios();
       if (j.portfolioId) {
@@ -422,7 +432,7 @@ export default function IBKRApp() {
 
         {flexConfigured && (
           <button className="btn-p" style={{ width: "100%", marginBottom: 24 }} onClick={refreshFromIBKR} disabled={refreshing}>
-            {refreshing ? "Fetching from IBKR…" : "⟳ Fetch latest statement from IBKR"}
+            {refreshing ? `Fetching from IBKR… ${refreshSecs}s` : "⟳ Fetch latest statement from IBKR"}
           </button>
         )}
 
@@ -547,7 +557,7 @@ export default function IBKRApp() {
           </div>
           {flexConfigured && (
             <button className="btn-p" style={{ fontSize: 12, padding: "5px 12px" }} onClick={refreshFromIBKR} disabled={refreshing} title="Fetch the latest statement from IBKR">
-              {refreshing ? "⟳ …" : "⟳ IBKR"}
+              {refreshing ? `⟳ ${refreshSecs}s` : "⟳ IBKR"}
             </button>
           )}
           <button className="btn-p" style={{ fontSize: 12, padding: "5px 12px" }} onClick={() => uploadRef.current?.click()} title="Upload a Flex XML">📤</button>

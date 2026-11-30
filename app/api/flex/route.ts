@@ -69,10 +69,13 @@ function authorized(req: NextRequest): "cron" | "app" | null {
   return null;
 }
 
+const prevYmd = (ymd: string) =>
+  new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8)) - 86400000).toISOString().slice(0, 10).replace(/-/g, "");
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 class FlexError extends Error {
-  constructor(public code: string, message: string) { super(`IBKR ${code}: ${message}`); }
+  constructor(public code: string, public detail: string) { super(`IBKR ${code}: ${detail}`); }
 }
 
 // Every call to IBKR goes through one clock, so the per-token limit holds across
@@ -91,7 +94,8 @@ async function ibkrGet(url: string): Promise<string> {
 // SendRequest itself or last through every poll of one reference: start over
 // with a fresh request, waiting longer each time, while the run has time left.
 const RETRY_WAITS_MS = [15000, 30000, 45000, 60000];
-const RUN_BUDGET_MS = 250 * 1000; // inside maxDuration, with room to stitch and save
+const RUN_BUDGET_MS = 270 * 1000; // inside maxDuration (300 s), with room to stitch and save
+const ATTEMPT_MS = 65 * 1000;
 let runStarted = 0;
 
 async function fetchWindow(token: string, queryId: string, w: { fd: string; td: string }): Promise<string> {
@@ -101,9 +105,10 @@ async function fetchWindow(token: string, queryId: string, w: { fd: string; td: 
     } catch (e) {
       const transient = e instanceof FlexError ? isRetryCode(e.code) : e instanceof PendingTooLong;
       const wait = RETRY_WAITS_MS[attempt];
-      if (!transient || wait == null || Date.now() - runStarted + wait + 30000 > RUN_BUDGET_MS) {
+      // one more attempt can itself take ~60s (request + 8 paced polls)
+      if (!transient || wait == null || Date.now() - runStarted + wait + ATTEMPT_MS > RUN_BUDGET_MS) {
         if (transient && e instanceof FlexError) {
-          throw new FlexError(e.code, `${e.message} (still failing after ${attempt + 1} tries over ${Math.round((Date.now() - runStarted) / 1000)}s — IBKR's side; the next scheduled run will try again)`);
+          throw new FlexError(e.code, `${e.detail} (still failing after ${attempt + 1} tries over ${Math.round((Date.now() - runStarted) / 1000)}s — IBKR's side; the next scheduled run will try again)`);
         }
         throw e;
       }
@@ -188,7 +193,11 @@ async function refresh(req: NextRequest) {
 
     const { from, source } = await resolveFrom();
     const today = todayYmd();
-    const windows = planWindows(from, today);
+    // Up to yesterday: a Flex statement is end-of-day data, and asking for a
+    // business day that hasn't closed yet makes IBKR answer 1001 "could not be
+    // generated" (weekends worked, Monday didn't). Nothing is lost: the latest
+    // data IBKR has is always the previous business day.
+    const windows = planWindows(from, prevYmd(today));
 
     const token = process.env.IBKR_FLEX_TOKEN!;
     const queryId = process.env.IBKR_FLEX_QUERY_ID!;
