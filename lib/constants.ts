@@ -84,7 +84,6 @@ tfoot td{padding:8px 10px;font-size:13px;font-variant-numeric:tabular-nums;borde
   .app-tabs{top:0;}
   .app-tabs::after{content:"";position:absolute;right:0;top:0;bottom:1px;width:28px;pointer-events:none;background:linear-gradient(90deg,rgba(255,255,255,0),#fff);}
   .app-header-row{padding:8px 12px;}
-  .hdr-synced{display:none;}
   .hdr-nav{font-size:15px!important;}
   thead th{padding:7px 8px;}
   tbody td,tfoot td{padding:7px 8px;font-size:12.5px;}
