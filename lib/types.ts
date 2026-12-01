@@ -166,6 +166,7 @@ export interface Benchmarks {
   nasdaq?: BenchmarkData;
   world?: BenchmarkData;
   btc?: BenchmarkData;
+  gold?: BenchmarkData;
 }
 
 export interface StoredPortfolio {

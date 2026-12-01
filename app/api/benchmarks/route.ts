@@ -5,6 +5,7 @@ const TICKERS: Record<string, string> = {
   nasdaq: "QQQ",
   world: "VT",
   btc: "BTC-USD",
+  gold: "GLD",
 };
 
 interface YahooQuote {

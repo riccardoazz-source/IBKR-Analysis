@@ -12,6 +12,7 @@ const BENCH_DISPLAY = [
   { key: "nasdaq", label: "Nasdaq (QQQ)",   color: "#dc2626", dash: ""      }, // bold red
   { key: "world",  label: "Global (VT)",    color: "#d97706", dash: "6 3"   }, // amber dashed
   { key: "btc",    label: "Bitcoin (BTC)",  color: "#7c3aed", dash: "2 4"   }, // purple dotted
+  { key: "gold",   label: "Gold (GLD)",     color: "#ca8a04", dash: "10 4 2 4" }, // gold dash-dot
 ] as const;
 
 interface Props {
@@ -164,7 +165,7 @@ export default function BenchmarksTab({ data, benchmarks, setBenchmarks }: Props
       } else {
         setBenchmarks(json);
         const loaded = Object.keys(json).length;
-        setLog(loaded < 4 ? `⚠ Loaded ${loaded}/4 (${4 - loaded} failed — try again)` : "✓ All benchmarks loaded");
+        setLog(loaded < BENCH_DISPLAY.length ? `⚠ Loaded ${loaded}/${BENCH_DISPLAY.length} (${BENCH_DISPLAY.length - loaded} failed — try again)` : "✓ All benchmarks loaded");
       }
     } catch (e: unknown) {
       setLog(`Error: ${e instanceof Error ? e.message : String(e)}`);
@@ -220,7 +221,7 @@ export default function BenchmarksTab({ data, benchmarks, setBenchmarks }: Props
           <div>
             <div className="st" style={{ marginBottom: 2 }}>Benchmark Comparison</div>
             <div style={{ fontSize: 11, color: "#9ca3af" }}>
-              SPY (S&P 500) · QQQ (Nasdaq 100) · VT (Global) · BTC-USD · period: {from.toLocaleDateString("en-GB")} → {to.toLocaleDateString("en-GB")}
+              SPY (S&P 500) · QQQ (Nasdaq 100) · VT (Global) · BTC-USD · GLD (Gold) · period: {from.toLocaleDateString("en-GB")} → {to.toLocaleDateString("en-GB")}
             </div>
           </div>
           <button className="btn-p" onClick={load} disabled={loading}>
@@ -392,7 +393,7 @@ export default function BenchmarksTab({ data, benchmarks, setBenchmarks }: Props
             </tbody>
           </table></div>
           <div style={{ fontSize: 10, color: "#9ca3af", marginTop: 8 }}>
-            Tickers: SPY = S&P 500 · QQQ = Nasdaq 100 · VT = Vanguard Total World · BTC-USD = Bitcoin · Benchmark returns in USD · Portfolio return in {account.currency}
+            Tickers: SPY = S&P 500 · QQQ = Nasdaq 100 · VT = Vanguard Total World · BTC-USD = Bitcoin · GLD = SPDR Gold Shares (gold price) · Benchmark returns in USD · Portfolio return in {account.currency}
           </div>
         </div>
         );

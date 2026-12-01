@@ -9,6 +9,7 @@ export const BENCH = [
   { key: "nasdaq", label: "Nasdaq (QQQ)",   color: "#9333ea" },
   { key: "world",  label: "Global (VT)",    color: "#d97706" },
   { key: "btc",    label: "Bitcoin",        color: "#ea580c" },
+  { key: "gold",   label: "Gold (GLD)",     color: "#a16207" },
 ] as const;
 
 export const CSS = `
