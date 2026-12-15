@@ -75,9 +75,9 @@ export function twrIndex(
   startNAV: number,
   flows: Flow[],
   dividends: Flow[] = [],
-): { total: number[]; price: number[] } {
+): { total: number[]; price: number[]; flows: number[]; dividends: number[] } {
   const n = dailyNav.length;
-  if (!n) return { total: [], price: [] };
+  if (!n) return { total: [], price: [], flows: [], dividends: [] };
   const keys = dailyNav.map((p) => dayKey(+p.date));
   // index of the first NAV day on or after ts; -1 when after the last one
   const dayOf = (ts: number) => {
@@ -138,7 +138,8 @@ export function twrIndex(
     total.push(t);
     price.push(p);
   }
-  return { total, price };
+  // flows / dividends: per NAV day, as aligned above
+  return { total, price, flows: F, dividends: D };
 }
 
 /** Money in and out of the account, as twrIndex takes it. */

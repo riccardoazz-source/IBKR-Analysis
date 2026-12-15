@@ -58,21 +58,28 @@ export default function PortfolioChart({ data }: Props) {
     .map((d) => ({ ts: +(d.date || parseIBDate(d.dateTime) || 0), amount: d.amount * d.fxRate }))
     .filter((d) => d.ts > 0), [dividends]);
 
-  // Time-weighted return, as IBKR shows it (lib/math twrIndex): idxTotal /
-  // idxPrice are the growth of 1 since the statement's start; a period's
-  // return is the ratio of two of them.
+  // Per day: the NAV, the money moved in or out up to then (cumFlow) and the
+  // dividends received (cumDiv), with flows on the day the NAV took them in
+  // (lib/math twrIndex), plus the time-weighted index for the TWR line below.
   const dailyPts = useMemo(() => {
     if (!hasDailyData) return null;
     const idx = twrIndex(dailyNav, nav.startingValue || 0, flows, divFlows);
-    return dailyNav.map((pt, i) => ({
-      ts: +pt.date,
-      dateKey: dayKey(+pt.date),
-      label: fmtDateS(pt.date),
-      nav: pt.total,
-      invested: +investedAt(+pt.date).toFixed(2),
-      idxTotal: idx.total[i],
-      idxPrice: idx.price[i],
-    }));
+    let cumFlow = 0, cumDiv = 0;
+    return dailyNav.map((pt, i) => {
+      cumFlow += idx.flows[i];
+      cumDiv += idx.dividends[i];
+      return {
+        ts: +pt.date,
+        dateKey: dayKey(+pt.date),
+        label: fmtDateS(pt.date),
+        nav: pt.total,
+        invested: +investedAt(+pt.date).toFixed(2),
+        cumFlow,
+        cumDiv,
+        idxTotal: idx.total[i],
+        idxPrice: idx.price[i],
+      };
+    });
   }, [dailyNav, nav, flows, divFlows, investedAt, hasDailyData]);
 
   // The period's points, each with its return since the period began: the
@@ -80,12 +87,22 @@ export default function PortfolioChart({ data }: Props) {
   // before the period (so its first day counts), or the statement's start.
   const filtered = useMemo(() => {
     if (!dailyPts) return [];
-    const rebase = (pts: typeof dailyPts, base: { idxTotal: number; idxPrice: number }) => pts.map((p) => ({
-      ...p,
-      simpleTotal: +((p.idxTotal / base.idxTotal - 1) * 100).toFixed(2),
-      simplePrice: +((p.idxPrice / base.idxPrice - 1) * 100).toFixed(2),
-    }));
-    const START = { idxTotal: 1, idxPrice: 1 };
+    // Return on the money at work, as the NAV reconciliation computes it:
+    // the gain since the period began over the capital — the NAV at its start
+    // plus the money put in (or taken out) since. Over MAX this is exactly
+    // Profit / Loss ÷ Capital base.
+    const rebase = (pts: typeof dailyPts, base: { nav: number; cumFlow: number; cumDiv: number }) => pts.map((p) => {
+      const flowsSince = p.cumFlow - base.cumFlow;
+      const capital = base.nav + flowsSince;
+      const gain = p.nav - base.nav - flowsSince;
+      const ok = capital > 0;
+      return {
+        ...p,
+        simpleTotal: ok ? +((gain / capital) * 100).toFixed(2) : 0,
+        simplePrice: ok ? +(((gain - (p.cumDiv - base.cumDiv)) / capital) * 100).toFixed(2) : 0,
+      };
+    });
+    const START = { nav: nav.startingValue || 0, cumFlow: 0, cumDiv: 0 };
     if (period === "MAX") return rebase(dailyPts, START);
     const now = Date.now();
     const cuts: Record<string, number> = {
@@ -101,7 +118,7 @@ export default function PortfolioChart({ data }: Props) {
     // start the line at 0% on the close before the period
     const start = Math.max(0, from - 1);
     return rebase(dailyPts.slice(start), from > 0 ? dailyPts[from - 1] : START);
-  }, [dailyPts, period]);
+  }, [dailyPts, period, nav]);
 
   const twr = useMemo(() => {
     if (!hasDailyData) return { twr: null, noDiv: null };
@@ -211,7 +228,7 @@ export default function PortfolioChart({ data }: Props) {
               <div style={{ display: "flex", gap: 16, marginTop: 4, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: "#16a34a" }}>— Total (incl. div.)</span>
                 <span style={{ fontSize: 12, fontWeight: 700, color: "#f59e0b" }}>— Price (excl. div.)</span>
-                <span style={{ fontSize: 11, color: "#9ca3af" }}>time-weighted · {period === "MAX" ? "since start" : `from 0 at the start of ${period}`}</span>
+                <span style={{ fontSize: 11, color: "#9ca3af" }}>gain ÷ capital · {period === "MAX" ? "since start" : `from 0 at the start of ${period}`}</span>
               </div>
             </div>
             <ResponsiveContainer width="100%" height={200}>
@@ -262,7 +279,7 @@ export default function PortfolioChart({ data }: Props) {
               </ComposedChart>
             </ResponsiveContainer>
             <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6, padding: "5px 0", borderTop: "1px solid #f3f4f6", flexWrap: "wrap" }}>
-              <span style={{ fontSize: 11, color: "#9ca3af", marginRight: 4 }}>TWR (full period):</span>
+              <span style={{ fontSize: 11, color: "#9ca3af", marginRight: 4 }}>Time-weighted (TWR, full period):</span>
               <span style={{ fontSize: 11, fontWeight: 600, color: twr.twr != null ? (twr.twr >= 0 ? "#16a34a" : "#dc2626") : "#9ca3af" }}>
                 {fmtPct(twr.twr)} incl. div.
               </span>
