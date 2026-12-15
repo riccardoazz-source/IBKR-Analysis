@@ -20,16 +20,21 @@ export default function PortfolioChart({ data }: Props) {
   const { nav, deposits, dividends, account, dailyNav, transfers } = data;
   const hasDailyData = dailyNav && dailyNav.length >= 2;
 
-  const investedAt = useMemo(() => {
-    // nav.assetTransfers has no date — infer arrival from first daily NAV point
-    // that reaches the expected level, to avoid a false -100% spike at period start.
-    const assetAmt = nav.assetTransfers || 0;
-    let assetTs = -Infinity;
-    if (assetAmt > 0 && dailyNav.length > 0) {
-      const threshold = (nav.startingValue || 0) + assetAmt * 0.7;
+  // nav.assetTransfers has no date — infer arrival from first daily NAV point
+  // that reaches the expected level, to avoid a false -100% spike at period start.
+  const assetIn = useMemo(() => {
+    const amount = nav.assetTransfers || 0;
+    let ts = -Infinity;
+    if (amount > 0 && dailyNav.length > 0) {
+      const threshold = (nav.startingValue || 0) + amount * 0.7;
       const found = dailyNav.find(pt => pt.total >= threshold);
-      assetTs = found ? +found.date : -Infinity;
+      ts = found ? +found.date : -Infinity;
     }
+    return { amount, ts };
+  }, [nav, dailyNav]);
+
+  const investedAt = useMemo(() => {
+    const { amount: assetAmt, ts: assetTs } = assetIn;
     return (ts: number) => {
       let inv = nav.startingValue || 0;
       if (ts >= assetTs) inv += assetAmt;
@@ -42,7 +47,7 @@ export default function PortfolioChart({ data }: Props) {
       });
       return inv;
     };
-  }, [nav, deposits, transfers, dailyNav]);
+  }, [nav, deposits, transfers, assetIn]);
 
   const dailyPts = useMemo(() => {
     if (!hasDailyData) return null;
@@ -68,29 +73,50 @@ export default function PortfolioChart({ data }: Props) {
       divMap[k] = (divMap[k] || 0) + d.amount * d.fxRate;
     });
 
-    let cumDiv = 0;
+    // Time-weighted return, as IBKR shows it: each day's change net of money
+    // moved in or out, chained. idxTotal / idxPrice are the growth of 1 since
+    // the statement's start; a period's return is the ratio of two of them.
+    // Same daily rule as computeTWR (lib/math); the price line also leaves out
+    // the dividends paid that day.
+    const assetKey = assetIn.amount && isFinite(assetIn.ts) ? dayKey(assetIn.ts) : null;
+    let idxTotal = 1, idxPrice = 1;
     return dailyNav.map((pt, i) => {
       const k = dayKey(+pt.date);
       const div = divMap[k] || 0;
-      cumDiv += div;
+      const dep = (depMap[k] || 0) + (k === assetKey ? assetIn.amount : 0);
+      const prevNav = i === 0 ? sN : dailyNav[i - 1].total;
+      const denom = prevNav + Math.max(0, dep);
+      if (denom > 0 && isFinite(pt.total)) {
+        const r = (pt.total - prevNav - dep) / denom;
+        if (isFinite(r) && r > -0.9 && r < 2) idxTotal *= 1 + r;
+        const rp = (pt.total - div - prevNav - dep) / denom;
+        if (isFinite(rp) && rp > -0.9 && rp < 2) idxPrice *= 1 + rp;
+      }
       const inv = investedAt(+pt.date);
-      const simpleTotal = inv > 0 ? +((pt.total - inv) / inv * 100).toFixed(2) : 0;
-      const simplePrice = inv > 0 ? +((pt.total - cumDiv - inv) / inv * 100).toFixed(2) : 0;
       return {
         ts: +pt.date,
         dateKey: k,
         label: fmtDateS(pt.date),
         nav: pt.total,
         invested: +inv.toFixed(2),
-        simpleTotal,
-        simplePrice,
+        idxTotal,
+        idxPrice,
       };
     });
-  }, [dailyNav, nav, deposits, dividends, transfers, investedAt, hasDailyData]);
+  }, [dailyNav, nav, deposits, dividends, transfers, investedAt, assetIn, hasDailyData]);
 
+  // The period's points, each with its return since the period began: the
+  // series restarts at 0% whatever the timeframe. The base is the close just
+  // before the period (so its first day counts), or the statement's start.
   const filtered = useMemo(() => {
     if (!dailyPts) return [];
-    if (period === "MAX") return dailyPts;
+    const rebase = (pts: typeof dailyPts, base: { idxTotal: number; idxPrice: number }) => pts.map((p) => ({
+      ...p,
+      simpleTotal: +((p.idxTotal / base.idxTotal - 1) * 100).toFixed(2),
+      simplePrice: +((p.idxPrice / base.idxPrice - 1) * 100).toFixed(2),
+    }));
+    const START = { idxTotal: 1, idxPrice: 1 };
+    if (period === "MAX") return rebase(dailyPts, START);
     const now = Date.now();
     const cuts: Record<string, number> = {
       "5D": now - 5 * 864e5,
@@ -100,8 +126,11 @@ export default function PortfolioChart({ data }: Props) {
       "1Y": now - 365 * 864e5,
       "5Y": now - 5 * 365 * 864e5,
     };
-    const r = dailyPts.filter((p) => p.ts >= (cuts[period] || 0));
-    return r.length >= 2 ? r : dailyPts;
+    const from = dailyPts.findIndex((p) => p.ts >= (cuts[period] || 0));
+    if (from < 0 || dailyPts.length - from < 2) return rebase(dailyPts, START);
+    // start the line at 0% on the close before the period
+    const start = Math.max(0, from - 1);
+    return rebase(dailyPts.slice(start), from > 0 ? dailyPts[from - 1] : START);
   }, [dailyPts, period]);
 
   const twr = useMemo(() => {
@@ -173,7 +202,7 @@ export default function PortfolioChart({ data }: Props) {
               <div style={{ fontSize: 26, fontWeight: 700, color: "#111827" }}>{fmtCcy(last?.nav, account.currency)}</div>
               <div style={{ display: "flex", gap: 20, marginTop: 4 }}>
                 <span style={{ fontSize: 13, fontWeight: 600, color: (last?.simpleTotal || 0) >= 0 ? "#16a34a" : "#dc2626" }}>
-                  Total return: {fmtPct((last?.simpleTotal || 0) / 100)}
+                  Return {period === "MAX" ? "since start" : period}: {fmtPct((last?.simpleTotal || 0) / 100)}
                 </span>
                 <span style={{ fontSize: 13, fontWeight: 600, color: (last?.simplePrice || 0) >= 0 ? "#f59e0b" : "#dc2626" }}>
                   Excl. div.: {fmtPct((last?.simplePrice || 0) / 100)}
@@ -210,6 +239,7 @@ export default function PortfolioChart({ data }: Props) {
               <div style={{ display: "flex", gap: 16, marginTop: 4, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: "#16a34a" }}>— Total (incl. div.)</span>
                 <span style={{ fontSize: 12, fontWeight: 700, color: "#f59e0b" }}>— Price (excl. div.)</span>
+                <span style={{ fontSize: 11, color: "#9ca3af" }}>time-weighted · {period === "MAX" ? "since start" : `from 0 at the start of ${period}`}</span>
               </div>
             </div>
             <ResponsiveContainer width="100%" height={200}>
