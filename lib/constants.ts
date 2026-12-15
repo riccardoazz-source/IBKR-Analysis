@@ -14,19 +14,44 @@ export const BENCH = [
 
 export const CSS = `
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+/* One look on every device: the platform's own UI font (SF on iPhone and Mac,
+   Segoe UI on Windows, Roboto on Android), figures in tabular widths. */
+:root{
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --ink:#111827;--text:#374151;--text-2:#6b7280;--muted:#9ca3af;
+  --border:#e5e7eb;--line:#f3f4f6;--surface:#fff;--surface-2:#f9fafb;--bg:#f4f5f7;
+  --accent:#2563eb;--pos:#16a34a;--neg:#dc2626;--div:#d97706;--div-bar:#f59e0b;
+}
 html{overflow-x:hidden;-webkit-text-size-adjust:100%;text-size-adjust:100%;}
 /* overflow-x stays on html only: on body as well it makes body its own scroll
    container, and position:sticky (header, tab bar) silently stops sticking */
-body{max-width:100vw;font-family:Calibri,'Trebuchet MS',Arial,sans-serif;}
-*{font-family:Calibri,'Trebuchet MS',Arial,sans-serif;}
+body{max-width:100vw;font-family:var(--font);color:var(--ink);font-size:13px;line-height:1.4;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;}
+button,input,select,textarea{font-family:inherit;}
 ::-webkit-scrollbar{width:4px;height:4px;}
 ::-webkit-scrollbar-thumb{background:#d1d5db;border-radius:2px;}
 .pos{color:#16a34a!important;}
 .neg{color:#dc2626!important;}
 .muted{color:#9ca3af!important;}
-.card{background:#fff;border:1px solid #e8eaef;border-radius:12px;padding:16px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 1px 3px rgba(16,24,40,.05);min-width:0;}
+/* shared pieces: footnotes, sub-headings inside a card, selects */
+.note{font-size:11px;color:#9ca3af;line-height:1.5;margin-top:10px;}
+.sub-h{font-size:11px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.05em;margin:14px 0 6px;}
+.sel{padding:5px 10px;border:1px solid #e5e7eb;border-radius:6px;font-size:12px;color:#374151;background:#fff;cursor:pointer;outline:none;}
+/* dividend calendar: roomier chips with the amount on a wide screen */
+.cal-cell{min-height:92px;}
+.cal-chip{font-size:11.5px;line-height:19px;}
+.cal-amt{font-weight:400;opacity:.85;}
+@media(max-width:1000px){.cal-amt{display:none;}}
+@media(max-width:640px){.cal-cell{min-height:72px;}.cal-chip{font-size:10px;line-height:15px;padding:0 2px!important;}}
+/* dialog: a sheet from the bottom on a phone, a centred card on a wider screen */
+.sheet-bg{position:fixed;inset:0;background:rgba(17,24,39,.45);z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;}
+.sheet{background:#fff;width:100%;max-width:420px;max-height:calc(100vh - 48px);overflow-y:auto;border-radius:16px;padding:20px 24px 24px;box-shadow:0 20px 50px rgba(0,0,0,.2);}
+@media(max-width:640px){
+  .sheet-bg{align-items:flex-end;padding:0;}
+  .sheet{max-width:none;max-height:92vh;border-radius:16px 16px 0 0;padding:18px 20px 28px;}
+}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 1px 3px rgba(16,24,40,.05);min-width:0;}
 table{border-collapse:collapse;width:100%;}
-thead th{font-weight:700;color:#6b7280;text-transform:uppercase;font-size:10px;letter-spacing:.06em;padding:8px 10px;border-bottom:1px solid #eceef2;text-align:left;white-space:nowrap;background:#f8f9fb;}
+thead th{font-weight:700;color:#6b7280;text-transform:uppercase;font-size:10px;letter-spacing:.06em;padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:left;white-space:nowrap;background:#f9fafb;}
 thead th:first-child{border-top-left-radius:8px;}thead th:last-child{border-top-right-radius:8px;}
 tbody td{padding:8px 10px;border-bottom:1px solid #f3f4f6;font-size:13px;font-variant-numeric:tabular-nums;color:#374151;white-space:nowrap;}
 tbody tr:last-child td{border-bottom:none;}
@@ -49,7 +74,7 @@ tfoot td{padding:8px 10px;font-size:13px;font-variant-numeric:tabular-nums;borde
 .tbl-x{overflow-x:auto;-webkit-overflow-scrolling:touch;}
 .app-root{background:#f4f5f7;}
 .app-wrap{max-width:1360px;margin-left:auto;margin-right:auto;}
-.app-header{background:#fff;border-bottom:1px solid #eceef2;position:sticky;top:0;z-index:100;}
+.app-header{background:#fff;border-bottom:1px solid #e5e7eb;position:sticky;top:0;z-index:100;}
 .app-header-row{padding:8px 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;}
 .app-tabs{background:#fff;border-bottom:1px solid #e5e7eb;position:sticky;top:var(--hdr-h,52px);z-index:99;box-shadow:0 1px 3px rgba(16,24,40,.05);}
 .app-tabs-scroll{display:flex;overflow-x:auto;padding:0 8px;scrollbar-width:none;}
@@ -93,8 +118,8 @@ tfoot td{padding:8px 10px;font-size:13px;font-variant-numeric:tabular-nums;borde
      in two columns (labels copied from the header by components/StackTables). */
   table.stack-sm,table.stack-sm>tbody,table.stack-sm>tfoot{display:block;width:100%;}
   table.stack-sm>thead{display:none;}
-  table.stack-sm>tbody>tr,table.stack-sm>tfoot>tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1px 14px;padding:8px 4px;border-bottom:1px solid #eceef2;}
-  table.stack-sm>tfoot>tr{background:#f8f9fb;border-top:1px solid #e5e7eb;border-radius:8px;}
+  table.stack-sm>tbody>tr,table.stack-sm>tfoot>tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1px 14px;padding:8px 4px;border-bottom:1px solid #e5e7eb;}
+  table.stack-sm>tfoot>tr{background:#f9fafb;border-top:1px solid #e5e7eb;border-radius:8px;}
   table.stack-sm>tbody>tr>td,table.stack-sm>tfoot>tr>td{display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:2px 0!important;border:none!important;background:none!important;white-space:normal;text-align:right!important;min-width:0;font-size:12.5px;}
   table.stack-sm>tbody>tr>td::before,table.stack-sm>tfoot>tr>td::before{content:attr(data-label);flex-shrink:1;min-width:0;color:#9ca3af;font-size:9.5px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;}
   table.stack-sm>tbody>tr>td:first-child,table.stack-sm>tfoot>tr>td:first-child{grid-column:1/-1;justify-content:flex-start;text-align:left!important;font-size:14px;padding-bottom:3px!important;}

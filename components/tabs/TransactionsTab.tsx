@@ -53,7 +53,7 @@ export default function TransactionsTab({ data }: { data: ParsedData }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", gap: 8, background: "#f3f4f6", padding: 4, borderRadius: 10, width: "fit-content" }}>
-        <button className={`btn-s${section === "trades" ? " act" : ""}`} style={{ padding: "6px 14px" }} onClick={() => setSection("trades")}>📈 Trading P&L</button>
+        <button className={`btn-s${section === "trades" ? " act" : ""}`} style={{ padding: "6px 14px" }} onClick={() => setSection("trades")}>Trading P&L</button>
         <button className={`btn-s${section === "cash" ? " act" : ""}`} style={{ padding: "6px 14px" }} onClick={() => setSection("cash")}>💸 Cash Transactions</button>
       </div>
 
@@ -62,7 +62,7 @@ export default function TransactionsTab({ data }: { data: ParsedData }) {
           {trades.length === 0 ? (
             <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 12, padding: 24, textAlign: "center" }}>
               <div style={{ fontSize: 32, marginBottom: 10 }}>📋</div>
-              <div style={{ fontSize: 15, fontWeight: 700, color: "#92400e", marginBottom: 8 }}>No trade data in this export</div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: "#92400e", marginBottom: 8 }}>No trade data in this export</div>
               <div style={{ fontSize: 13, color: "#78350f" }}>Add the <strong>Trades</strong> section to your IBKR Flex Query.</div>
             </div>
           ) : (
@@ -132,7 +132,7 @@ export default function TransactionsTab({ data }: { data: ParsedData }) {
                   </table>
                 </div>
                 {/* How the open trades add up to the positions' unrealized P&L */}
-                <div style={{ marginTop: 10, padding: "8px 10px", background: "#f8f9fb", borderRadius: 8, fontSize: 12, display: "flex", flexDirection: "column", gap: 3 }}>
+                <div style={{ marginTop: 10, padding: "8px 10px", background: "#f9fafb", borderRadius: 8, fontSize: 12, display: "flex", flexDirection: "column", gap: 3 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                     <span style={{ color: "#6b7280" }}>Unrealized P&amp;L of open purchases</span>
                     <span style={{ fontWeight: 600 }} className={tradeUnrealized >= 0 ? "pos" : "neg"}>{fmtCcy(tradeUnrealized, account.currency)}</span>
@@ -147,7 +147,7 @@ export default function TransactionsTab({ data }: { data: ParsedData }) {
                     <span style={{ fontWeight: 700, color: "#374151" }}>= Unrealized P&amp;L of positions</span>
                     <span style={{ fontWeight: 700 }} className={positionsUnrealized >= 0 ? "pos" : "neg"}>{fmtCcy(positionsUnrealized, account.currency)}</span>
                   </div>
-                  <div style={{ fontSize: 10.5, color: "#9ca3af", marginTop: 2 }}>
+                  <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 2 }}>
                     Each open purchase: today&apos;s value of the shares still held, minus what they cost incl. commission, at the exchange rate of the purchase day.
                     {!commFromTrades && " Per-trade commissions aren't in your Flex query (add IB Commission to the Trades section); costs still include them via IBKR's cost basis."}
                   </div>

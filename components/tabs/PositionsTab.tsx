@@ -72,7 +72,7 @@ export default function PositionsTab({ data }: { data: ParsedData }) {
                 <tr key={p.symbol + i}>
                   <td>
                     <span style={{ color: COLORS[i % 12], marginRight: 4 }}>●</span><strong>{p.symbol}</strong>
-                    {isShort && <span style={{ marginLeft: 6, fontSize: 9, fontWeight: 700, color: "#dc2626", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 4, padding: "1px 4px" }}>SHORT</span>}
+                    {isShort && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: "#dc2626", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 4, padding: "1px 4px" }}>SHORT</span>}
                   </td>
                   <td style={{ color: "#9ca3af", fontSize: 11 }}>{p.subCategory}</td>
                   <td style={{ textAlign: "right" }}>{fmtNum(p.position, 2)}</td>

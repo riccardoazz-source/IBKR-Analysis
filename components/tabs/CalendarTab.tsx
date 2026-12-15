@@ -9,6 +9,7 @@ import {
 } from "@/lib/dividend-forecast";
 import { useYahooHistories, loadedHistories } from "@/lib/use-yahoo-histories";
 import type { ParsedData } from "@/lib/types";
+import { DIV } from "@/lib/palette";
 
 // Dividend calendar: a month grid with each dividend's three dates — when it
 // was announced, its ex-date and its pay date — and, on tap, one dividend's
@@ -44,9 +45,9 @@ interface Ev { kind: Kind; date: string; div: Div }
 type CalRow = { declared: string | null; ex: string | null; pay: string | null; amount: number | null };
 
 const STATUS_COLOR: Record<Status, string> = {
-  received: "#f59e0b", declared: "#10b981", announced: "#10b981", due: "#ef4444", estimated: "#60a5fa",
+  received: DIV.received, declared: DIV.declared, announced: DIV.declared, due: DIV.due, estimated: DIV.estimated,
 };
-const KIND_COLOR: Record<Kind, string> = { ann: "#64748b", ex: "#8b5cf6", pay: "#f59e0b" };
+const KIND_COLOR: Record<Kind, string> = { ann: DIV.announced, ex: DIV.ex, pay: DIV.received };
 const KIND_LABEL: Record<Kind, string> = { ann: "Announced", ex: "Ex-date", pay: "Payment" };
 const STATUS_LABEL: Record<Status, string> = {
   received: "Received", declared: "Declared", announced: "Announced", due: "Due", estimated: "Estimated",
@@ -203,29 +204,30 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
   const agenda = days.filter((d) => d.startsWith(month) && byDay[d]?.length);
   const usCount = holdings.filter((h) => h.isin.toUpperCase().startsWith("US")).length;
 
-  const chip = (e: Ev, compact: boolean) => {
+  const chip = (e: Ev) => {
     const col = e.kind === "pay" ? STATUS_COLOR[e.div.status] : KIND_COLOR[e.kind];
     const est = (e.kind === "pay" && (e.div.status === "estimated" || e.div.status === "due")) || (e.kind === "ex" && e.div.exEstimated);
     return (
-      <button key={e.kind + e.div.id} onClick={() => setSel(e.div)} title={`${KIND_LABEL[e.kind]} · ${e.div.symbol}`}
+      <button key={e.kind + e.div.id} className="cal-chip" onClick={() => setSel(e.div)} title={`${KIND_LABEL[e.kind]} · ${e.div.symbol}`}
         style={{
           display: "block", width: "100%", textAlign: "left", border: `1px ${est ? "dashed" : "solid"} ${col}`,
           background: est ? "transparent" : col, color: est ? col : "#fff", borderRadius: 4,
-          fontSize: compact ? 9.5 : 11, fontWeight: 600, lineHeight: compact ? "15px" : "18px", padding: "0 3px",
+          fontWeight: 600, padding: "0 4px",
           marginTop: 2, overflow: "hidden", textOverflow: "clip", whiteSpace: "nowrap", cursor: "pointer",
         }}>
         {e.kind === "ex" ? "x " : e.kind === "ann" ? "a " : ""}{e.div.symbol}
+        {e.kind === "pay" && <span className="cal-amt"> {fmtCcy(amt(e.div), base)}</span>}
       </button>
     );
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <div className="g-main">
       <div className="card" style={{ padding: 12 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <button className="btn-s" onClick={() => setMonth((m) => shiftMonth(m, -1))} aria-label="Previous month">‹</button>
-            <div style={{ fontSize: 17, fontWeight: 700, minWidth: 150, textAlign: "center" }}>{monthLabel(month)}</div>
+            <div style={{ fontSize: 16, fontWeight: 700, minWidth: 150, textAlign: "center" }}>{monthLabel(month)}</div>
             <button className="btn-s" onClick={() => setMonth((m) => shiftMonth(m, 1))} aria-label="Next month">›</button>
             {month !== realToday.slice(0, 7) && (
               <button className="btn-s" onClick={() => setMonth(realToday.slice(0, 7))}>Today</button>
@@ -260,23 +262,23 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
             const evs = byDay[d] ?? [];
             const isToday = d === realToday;
             return (
-              <div key={d} style={{ minHeight: 74, padding: 2, borderRight: "1px solid #e5e7eb", borderBottom: "1px solid #e5e7eb", background: inMonth ? "#fff" : "#fafafa", minWidth: 0 }}>
+              <div key={d} className="cal-cell" style={{ padding: 2, borderRight: "1px solid #e5e7eb", borderBottom: "1px solid #e5e7eb", background: inMonth ? "#fff" : "#f9fafb", minWidth: 0 }}>
                 <div style={{ textAlign: "center", fontSize: 11, marginBottom: 1 }}>
                   <span style={{
                     display: "inline-block", minWidth: 20, lineHeight: "20px", borderRadius: 10,
-                    background: isToday ? "#10b981" : undefined, color: isToday ? "#fff" : inMonth ? "#374151" : "#c0c4cc", fontWeight: isToday ? 700 : 400,
+                    background: isToday ? "#16a34a" : undefined, color: isToday ? "#fff" : inMonth ? "#374151" : "#d1d5db", fontWeight: isToday ? 700 : 400,
                   }}>{+d.slice(8)}</span>
                 </div>
                 <div style={{ opacity: inMonth ? 1 : 0.45 }}>
-                  {evs.slice(0, 4).map((e) => chip(e, true))}
-                  {evs.length > 4 && <div style={{ fontSize: 9.5, color: "#6b7280", textAlign: "center" }}>+{evs.length - 4}</div>}
+                  {evs.slice(0, 4).map((e) => chip(e))}
+                  {evs.length > 4 && <div style={{ fontSize: 10, color: "#6b7280", textAlign: "center" }}>+{evs.length - 4}</div>}
                 </div>
               </div>
             );
           })}
         </div>
 
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 10.5, color: "#6b7280", marginTop: 8 }}>
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 11, color: "#6b7280", marginTop: 8 }}>
           <span><span style={{ color: STATUS_COLOR.received }}>■</span> received</span>
           <span><span style={{ color: STATUS_COLOR.declared }}>■</span> declared / announced</span>
           <span><span style={{ color: STATUS_COLOR.estimated }}>□</span> estimated</span>
@@ -291,7 +293,7 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
         {agenda.length === 0 && <div style={{ fontSize: 13, color: "#9ca3af" }}>No dividend dates this month.</div>}
         {agenda.map((d) => (
           <div key={d} style={{ borderTop: "1px solid #f3f4f6", padding: "8px 0" }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: d === realToday ? "#10b981" : "#6b7280", textTransform: "uppercase", letterSpacing: ".04em", marginBottom: 4 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: d === realToday ? "#16a34a" : "#6b7280", textTransform: "uppercase", letterSpacing: ".04em", marginBottom: 4 }}>
               {fmtShortDay(d)} {d >= realToday && <span style={{ fontWeight: 400, textTransform: "none" }}>· {relDays(d, realToday)}</span>}
             </div>
             {byDay[d].map((e) => {
@@ -313,7 +315,7 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
             })}
           </div>
         ))}
-        <div style={{ fontSize: 10.5, color: "#9ca3af", marginTop: 10, lineHeight: 1.5 }}>
+        <div className="note">
           Pay dates: IBKR (received and declared), otherwise estimated from each holding&apos;s usual rhythm.
           Ex-dates: IBKR&apos;s dividend accruals, or Yahoo where its amounts match yours.
           Announcement dates: Nasdaq, for US listings only ({usCount} of {holdings.length} holdings) — no free source publishes them for European lines.
@@ -357,9 +359,8 @@ function DividendCard({ d, base, mode, today, onClose }: { d: Div; base: string;
   ];
 
   return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,.45)", zIndex: 1000, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-      <div onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${d.symbol} dividend`}
-        style={{ background: "#fff", width: "100%", maxWidth: 440, maxHeight: "92vh", overflowY: "auto", borderRadius: "16px 16px 0 0", padding: "18px 22px 28px", boxShadow: "0 -8px 30px rgba(0,0,0,.15)" }}>
+    <div className="sheet-bg" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${d.symbol} dividend`}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
           <div>
             <div style={{ fontSize: 26, fontWeight: 800, lineHeight: 1.1 }}>Dividend</div>
@@ -396,16 +397,16 @@ function DividendCard({ d, base, mode, today, onClose }: { d: Div; base: string;
             {i < steps.length - 1 && <div style={{ position: "absolute", left: 15, top: 32, bottom: 0, width: 2, background: "#e5e7eb" }} />}
             <div style={{
               width: 32, height: 32, borderRadius: 16, flex: "none", display: "flex", alignItems: "center", justifyContent: "center",
-              background: s.done ? "#10b981" : "#d1d5db", color: "#fff", fontSize: s.done ? 16 : 14, fontWeight: 700,
+              background: s.done ? "#16a34a" : "#d1d5db", color: "#fff", fontSize: s.done ? 16 : 14, fontWeight: 700,
             }}>{s.done ? "✓" : "…"}</div>
             <div>
-              <div style={{ fontSize: 15, fontWeight: 700 }}>{s.label}</div>
-              <div style={{ fontSize: 13, color: "#4b5563", marginTop: 2 }}>{s.text}</div>
+              <div style={{ fontSize: 16, fontWeight: 700 }}>{s.label}</div>
+              <div style={{ fontSize: 13, color: "#374151", marginTop: 2 }}>{s.text}</div>
             </div>
           </div>
         ))}
 
-        <div style={{ fontSize: 10.5, color: "#9ca3af", marginTop: 18, lineHeight: 1.5 }}>
+        <div className="note" style={{ marginTop: 18 }}>
           {d.status === "received" && "Amount and withholding as booked by IBKR."}
           {d.status === "declared" && "Declared: IBKR has accrued it. Net applies this holding's usual withholding."}
           {d.status === "announced" && "Announced on Nasdaq, not accrued by IBKR yet. Net applies this holding's usual withholding."}

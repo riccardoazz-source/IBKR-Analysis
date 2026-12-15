@@ -62,7 +62,7 @@ export default function LeverageCard({ data }: { data: ParsedData }) {
     return (
       <div className="card">
         <div className="st" style={{ marginBottom: 4 }}>Margin debt over time</div>
-        <div style={{ fontSize: 12.5, color: "#16a34a" }}>No margin debt on any day of the period.</div>
+        <div style={{ fontSize: 13, color: "#16a34a" }}>No margin debt on any day of the period.</div>
       </div>
     );
   }
@@ -132,9 +132,9 @@ export default function LeverageCard({ data }: { data: ParsedData }) {
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 14px", fontSize: 13 }}>
           <span>Borrowed money earned <strong className={res.earned >= 0 ? "pos" : "neg"}>{fmtCcy(res.earned, base)}</strong></span>
           <span>interest cost <strong className="neg">{fmtCcy(res.interest, base)}</strong></span>
-          <span style={{ fontWeight: 700 }}>= net <span className={good ? "pos" : "neg"} style={{ fontSize: 15 }}>{fmtCcy(res.net, base)}</span></span>
+          <span style={{ fontWeight: 700 }}>= net <span className={good ? "pos" : "neg"} style={{ fontSize: 16 }}>{fmtCcy(res.net, base)}</span></span>
         </div>
-        <div style={{ fontSize: 11.5, color: "#6b7280", marginTop: 4 }}>
+        <div style={{ fontSize: 12, color: "#6b7280", marginTop: 4 }}>
           {good
             ? "The debt paid for itself: what the borrowed money made on your positions beat the interest."
             : res.earned < 0
@@ -202,7 +202,7 @@ export default function LeverageCard({ data }: { data: ParsedData }) {
           )}
         </div>
       )}
-      <div style={{ fontSize: 10.5, color: "#9ca3af", margin: "2px 0 12px" }}>
+      <div style={{ fontSize: 11, color: "#9ca3af", margin: "2px 0 12px" }}>
         Borrowed from IBKR each day (cash below zero, all currencies netted in {base}). A debt in one currency held
         against cash in another still pays interest, so the interest can exceed what this curve suggests.
       </div>

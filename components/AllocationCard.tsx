@@ -337,7 +337,7 @@ export default function AllocationCard({ positions, currency, cash = 0, other = 
                 <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, flexWrap: "wrap" }}>
                   <div style={{ flex: "0 0 auto", minWidth: 58 }}>
                     <div style={{ fontWeight: 700 }}>{[...new Set(rows.filter((x) => x.key === r.key).map((x) => x.p.symbol))].join(" / ")}</div>
-                    <div style={{ fontSize: 9.5 }}>
+                    <div style={{ fontSize: 10 }}>
                       {badge(r.key) ?? (
                         <span style={{ color: r.source === "override" ? "#2563eb" : "#9ca3af" }}>
                           {r.source === "override" ? "manual" : r.source === "rule" ? "auto" : "unknown"}

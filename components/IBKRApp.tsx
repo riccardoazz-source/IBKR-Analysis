@@ -392,7 +392,7 @@ export default function IBKRApp() {
 
   /* ── Loading ── */
   if (initLoading) return (
-    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#f8f9fa" }}>
+    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#f9fafb" }}>
       <style>{CSS}</style>
       <div style={{ fontSize: 16, color: "#6b7280" }}>Loading…</div>
     </div>
@@ -400,7 +400,7 @@ export default function IBKRApp() {
 
   /* ── Empty state ── */
   if (!data) return (
-    <div style={{ background: "#f8f9fa", minHeight: "100vh" }}>
+    <div style={{ background: "#f9fafb", minHeight: "100vh" }}>
       <style>{CSS}</style>
       <input ref={uploadRef} type="file" accept=".xml" style={{ display: "none" }} onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
 
@@ -492,13 +492,13 @@ export default function IBKRApp() {
       <div className="app-header" ref={headerRef}>
        <div className="app-wrap app-header-row">
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontWeight: 700, fontSize: 15, color: "#111827" }}>IBKR</span>
+          <span style={{ fontWeight: 700, fontSize: 16, color: "#111827" }}>IBKR</span>
           <button
             onClick={() => setShowPortfolioPanel((v) => !v)}
             style={{ background: "#f9fafb", border: "1px solid #e5e7eb", borderRadius: 7, padding: "4px 10px", cursor: "pointer", fontSize: 12, color: "#374151", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 5, fontWeight: 600, maxWidth: "38vw", overflow: "hidden" }}
           >
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{activePortfolioName}</span>
-            <span style={{ fontSize: 9, color: "#9ca3af", flexShrink: 0 }}>▼</span>
+            <span style={{ fontSize: 10, color: "#9ca3af", flexShrink: 0 }}>▼</span>
           </button>
           {multi && multi.accounts.length > 1 && (
             <select
@@ -552,18 +552,18 @@ export default function IBKRApp() {
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div style={{ textAlign: "right" }}>
             <div className="hdr-nav" style={{ fontSize: 16, fontWeight: 700, color: "#111827" }}>{fmtCcy(data.nav.endingValue, data.account.currency)}</div>
-            <div style={{ fontSize: 9, color: "#9ca3af", textTransform: "uppercase", letterSpacing: ".06em" }}>NAV</div>
+            <div style={{ fontSize: 10, color: "#9ca3af", textTransform: "uppercase", letterSpacing: ".06em" }}>NAV</div>
           </div>
           <div style={{ textAlign: "right" }}>
             <div style={{ fontSize: 13, fontWeight: 700, color: pnlTotal >= 0 ? "#16a34a" : "#dc2626" }}>{pnlTotal >= 0 ? "▲" : "▼"} {fmtCcy(Math.abs(pnlTotal), data.account.currency)}</div>
-            <div style={{ fontSize: 9, color: "#9ca3af", textTransform: "uppercase", letterSpacing: ".06em" }}>P&L</div>
+            <div style={{ fontSize: 10, color: "#9ca3af", textTransform: "uppercase", letterSpacing: ".06em" }}>P&L</div>
           </div>
           {flexConfigured && (
             <button className="btn-p" style={{ fontSize: 12, padding: "5px 12px" }} onClick={refreshFromIBKR} disabled={refreshing} title="Fetch the latest statement from IBKR">
               {refreshing ? `⟳ ${refreshSecs}s` : "⟳ IBKR"}
             </button>
           )}
-          <button className="btn-p" style={{ fontSize: 12, padding: "5px 12px" }} onClick={() => uploadRef.current?.click()} title="Upload a Flex XML">📤</button>
+          <button className="btn-s" style={{ fontSize: 12, padding: "5px 12px" }} onClick={() => uploadRef.current?.click()} title="Upload a Flex XML">Upload</button>
         </div>
        </div>
       </div>
@@ -598,7 +598,7 @@ export default function IBKRApp() {
               ))}
             </div>
             <button className="btn-p" style={{ width: "100%", fontSize: 12 }} onClick={() => { setShowPortfolioPanel(false); uploadRef.current?.click(); }}>
-              📤 Upload / add new portfolio
+              Upload / add new portfolio
             </button>
           </div>
         </>

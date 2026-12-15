@@ -1,5 +1,6 @@
 "use client";
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { DIV } from "@/lib/palette";
 import { BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import Stat from "@/components/Stat";
 import PinnedPanel from "@/components/PinnedPanel";
@@ -42,7 +43,7 @@ function statusPill(p: { declared: boolean; dueSince: string | null }) {
   if (p.dueSince) {
     return <span className="pill pill-r" style={{ fontSize: 10 }} title={`Usually paid around ${fmtDay(p.dueSince)} — not in your statement yet`}>due</span>;
   }
-  return <span className="pill pill-a" style={{ fontSize: 10 }}>estimated</span>;
+  return <span className="pill pill-b" style={{ fontSize: 10 }}>estimated</span>;
 }
 
 export default function ForecastTab({ data }: { data: ParsedData }) {
@@ -138,7 +139,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
       </div>
 
       <div className="g4">
-        <Stat label={`Expected ${year}`} value={fmtCcy(yearConfirmed + yearEstimated, base)} size="lg" color="#d97706"
+        <Stat label={`Expected ${year}`} value={fmtCcy(yearConfirmed + yearEstimated, base)} size="lg" color={DIV.text}
           sub={`${fmtCcy(yearConfirmed, base)} received · ${fmtCcy(yearEstimated, base)} estimated`} />
         <Stat label="Next 12 months" value={fmtCcy(next12Amt, base)} sub={`~${fmtCcy(next12Amt / 12, base)} / month`} />
         <Stat label="Forward yield" value={fmtPct(longValue > 0 ? next12Gross / longValue : null)} sub="next 12M gross ÷ current value" />
@@ -156,19 +157,19 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
               contentStyle={{ borderRadius: 8, fontSize: 12, border: "1px solid #e5e7eb" }}
               formatter={(v: number, n: string) => [fmtCcy(v, base), n === "confirmed" ? "Received" : "Estimated"]}
             />
-            <Bar dataKey="confirmed" stackId="a" fill="#f59e0b" name="confirmed" cursor="pointer"
+            <Bar dataKey="confirmed" stackId="a" fill={DIV.received} name="confirmed" cursor="pointer"
               onClick={(d: { payload?: { key: string } }) => d?.payload?.key && setOpenMonth((c) => (c === d.payload!.key ? null : d.payload!.key))}>
-              {chart.map((r) => <Cell key={r.key} fill="#f59e0b" fillOpacity={openMonth && openMonth !== r.key ? 0.35 : 1} />)}
+              {chart.map((r) => <Cell key={r.key} fill={DIV.received} fillOpacity={openMonth && openMonth !== r.key ? 0.35 : 1} />)}
             </Bar>
-            <Bar dataKey="estimated" stackId="a" fill="#fcd9a0" name="estimated" radius={[4, 4, 0, 0]} cursor="pointer"
+            <Bar dataKey="estimated" stackId="a" fill={DIV.estimatedBar} name="estimated" radius={[4, 4, 0, 0]} cursor="pointer"
               onClick={(d: { payload?: { key: string } }) => d?.payload?.key && setOpenMonth((c) => (c === d.payload!.key ? null : d.payload!.key))}>
-              {chart.map((r) => <Cell key={r.key} fill="#fcd9a0" fillOpacity={openMonth && openMonth !== r.key ? 0.35 : 1} />)}
+              {chart.map((r) => <Cell key={r.key} fill={DIV.estimatedBar} fillOpacity={openMonth && openMonth !== r.key ? 0.35 : 1} />)}
             </Bar>
           </BarChart>
         </ResponsiveContainer>
         <div style={{ display: "flex", gap: 14, fontSize: 11, color: "#6b7280", marginTop: 6, flexWrap: "wrap" }}>
-          <span><span style={{ color: "#f59e0b" }}>■</span> Received (IBKR, to {fmtDay(reportDay)})</span>
-          <span><span style={{ color: "#fcd9a0" }}>■</span> Expected</span>
+          <span><span style={{ color: DIV.received }}>■</span> Received (IBKR, to {fmtDay(reportDay)})</span>
+          <span><span style={{ color: DIV.estimatedBar }}>■</span> Expected</span>
           <span style={{ color: "#9ca3af" }}>· tap a month for its payments</span>
         </div>
         <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 8 }}>
@@ -193,13 +194,13 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
               <button className="btn-s" onClick={() => setOpenMonth(null)}>Close</button>
             </div>
 
-            <div style={{ fontSize: 11, fontWeight: 700, color: "#d97706", textTransform: "uppercase", letterSpacing: ".05em", margin: "2px 0 6px" }}>
+            <div className="sub-h" style={{ marginTop: 2, color: DIV.text }}>
               Received · {fmtCcy(recTotal, base)}
             </div>
             <MonthPayments rows={received} base={base}
               emptyText={openMonth > monthKey(reportDay) ? "Not reached yet." : "Nothing received this month."} />
 
-            <div style={{ fontSize: 11, fontWeight: 700, color: "#b45309", textTransform: "uppercase", letterSpacing: ".05em", margin: "14px 0 6px" }}>
+            <div className="sub-h" style={{ color: DIV.estimated }}>
               Expected · {fmtCcy(expTotal, base)}
             </div>
             <div className="tbl-x"><table className="tbl-compact stack-sm">
@@ -295,12 +296,12 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
                     <td>
                       <span style={{ color: "#9ca3af", marginRight: 4, fontSize: 10 }}>{isOpen ? "▾" : "▸"}</span>
                       <strong>{f.symbol}</strong>
-                      {f.shares < 0 && <span className="pill pill-r" style={{ marginLeft: 6, fontSize: 9 }}>SHORT</span>}
+                      {f.shares < 0 && <span className="pill pill-r" style={{ marginLeft: 6, fontSize: 10 }}>SHORT</span>}
                     </td>
                     <td style={{ fontSize: 12 }}>
                       {f.projection.frequency ? FREQ_LABEL[f.projection.frequency] : "—"}
                       {status === "single" && <span style={{ color: "#9ca3af" }} title="Only one payment on record — assumed annual"> ?</span>}
-                      {status === "stale" && <span className="pill pill-a" style={{ marginLeft: 6, fontSize: 9 }} title="No payment for well over its usual interval">paused?</span>}
+                      {status === "stale" && <span className="pill pill-a" style={{ marginLeft: 6, fontSize: 10 }} title="No payment for well over its usual interval">paused?</span>}
                     </td>
                     <td style={{ textAlign: "right" }}>{f.projection.perShare ? `${fmtNum(f.projection.perShare, 4)} ${f.ccy}` : "—"}</td>
                     <td style={{ textAlign: "right" }}>{fmtNum(f.shares, 0)}</td>
@@ -331,7 +332,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
             <td></td>
           </tr></tfoot>
         </table></div>
-        <div style={{ fontSize: 10.5, color: "#9ca3af", marginTop: 10, lineHeight: 1.5 }}>
+        <div className="note">
           Estimates, not announcements: each holding&apos;s recent per-share payout (averaged for weekly and monthly payers),
           repeated at its usual interval, times the shares held today — following IBKR&apos;s own payments whenever there are
           at least two. &quot;Declared&quot; payments are already fixed. Net applies each holding&apos;s withholding rate observed
@@ -363,7 +364,7 @@ function HoldingDates({ f, calendar, base, mode }: {
   };
   const amt = (p: Payment) => (mode === "gross" ? p.gross : p.net);
   const past = [...f.past].reverse().slice(0, 12);
-  const box: React.CSSProperties = { padding: "12px 16px", background: "#fffdf7", borderTop: "1px solid #f3f4f6" };
+  const box: React.CSSProperties = { padding: "12px 16px", background: "#fffbeb", borderTop: "1px solid #f3f4f6" };
   const h: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: ".05em", margin: "4px 0 6px" };
 
   return (
@@ -412,7 +413,7 @@ function HoldingDates({ f, calendar, base, mode }: {
         </tbody>
       </table></div>
 
-      <div style={{ fontSize: 10.5, color: "#9ca3af", marginTop: 10, lineHeight: 1.5 }}>
+      <div className="note">
         Pay dates come from IBKR. {f.lag != null ? `Usual ex→pay gap: ${f.lag} days. ` : ""}
         Ex-dates: {f.past.some((p) => p.ex) ? "from IBKR's dividend accruals, or Yahoo where its amounts match yours" : "not available — add the Dividend Accruals sections to the Flex Query"}.
         {" "}Announcement dates: {isUS ? "Nasdaq, US listing" : "not published by any free source for non-US listings"}.

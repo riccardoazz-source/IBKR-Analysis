@@ -262,7 +262,7 @@ export default function PortfolioChart({ data }: Props) {
                   </linearGradient>
                   <linearGradient id="perfPriceStroke" x1="0" y1="0" x2="0" y2="1">
                     <stop offset={perf?.priceStroke ?? 1} stopColor="#f59e0b" />
-                    <stop offset={perf?.priceStroke ?? 1} stopColor="#ef4444" />
+                    <stop offset={perf?.priceStroke ?? 1} stopColor="#dc2626" />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
@@ -295,7 +295,7 @@ export default function PortfolioChart({ data }: Props) {
                 />
                 <Line
                   type="monotone" dataKey="simplePrice" name="simplePrice" connectNulls dot={false}
-                  stroke={perf?.flatPrice ? ((last?.simplePrice ?? 0) < 0 ? "#ef4444" : "#f59e0b") : "url(#perfPriceStroke)"}
+                  stroke={perf?.flatPrice ? ((last?.simplePrice ?? 0) < 0 ? "#dc2626" : "#f59e0b") : "url(#perfPriceStroke)"}
                   strokeWidth={2} strokeDasharray="5 3" isAnimationActive={false}
                 />
               </ComposedChart>

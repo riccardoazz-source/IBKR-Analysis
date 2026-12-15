@@ -1,9 +1,10 @@
 "use client";
 import { useState, useMemo, useEffect, Fragment } from "react";
+import { DIV } from "@/lib/palette";
 import { BarChart, Bar, Cell, Rectangle, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, ReferenceLine } from "recharts";
 import Stat from "@/components/Stat";
 import PinnedPanel from "@/components/PinnedPanel";
-import MonthPayments, { receivedInMonth, ACCRUED, type ReceivedRow } from "@/components/MonthPayments";
+import MonthPayments, { receivedInMonth, ACCRUED, EXPECTED, type ReceivedRow } from "@/components/MonthPayments";
 import { forecastClock, holdingsOf, fxRates, forecastHoldings } from "@/lib/dividend-forecast";
 import { monthKey } from "@/lib/forecast";
 import { useYahooHistories, loadedHistories } from "@/lib/use-yahoo-histories";
@@ -24,7 +25,7 @@ function YieldBadge({ symbol, isin, currency }: { symbol: string; isin: string; 
   if (yld === "loading") return <span style={{ fontSize: 11, color: "#9ca3af" }}>yield…</span>;
   if (yld == null) return null;
   return (
-    <span style={{ fontSize: 11, color: "#059669", background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 4, padding: "2px 6px", fontWeight: 600 }}>
+    <span style={{ fontSize: 11, color: "#16a34a", background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 4, padding: "2px 6px", fontWeight: 600 }}>
       ~{fmtNum(yld * 100, 2)}% yield
     </span>
   );
@@ -66,8 +67,8 @@ function PriceChartInDiv({ symbol, isin, currency, from, to, domainMin, domainMa
     if (!payload?.isDiv) return null;
     return (
       <g key={`d-${payload.ts}`}>
-        <circle cx={cx} cy={cy} r={5} fill="#16a34a" stroke="#fff" strokeWidth={1.5} />
-        <text x={cx} y={(cy ?? 0) - 8} textAnchor="middle" fontSize={8} fill="#16a34a" fontWeight={700}>D</text>
+        <circle cx={cx} cy={cy} r={5} fill={DIV.received} stroke="#fff" strokeWidth={1.5} />
+        <text x={cx} y={(cy ?? 0) - 8} textAnchor="middle" fontSize={8} fill={DIV.text} fontWeight={700}>D</text>
       </g>
     );
   };
@@ -84,8 +85,8 @@ function PriceChartInDiv({ symbol, isin, currency, from, to, domainMin, domainMa
           <ResponsiveContainer width="100%" height={120}>
             <LineChart data={tsSeries} margin={{ top: 14, right: 8, left: 0, bottom: 4 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
-              <XAxis dataKey="ts" type="number" scale="time" domain={[domainMin, domainMax]} tickFormatter={shortTs} tick={{ fontSize: 9, fill: "#9ca3af" }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
-              <YAxis tick={{ fontSize: 9, fill: "#9ca3af" }} axisLine={false} tickLine={false} width={52} tickFormatter={(v: number) => fmtNum(v, 2)} domain={["auto", "auto"]} />
+              <XAxis dataKey="ts" type="number" scale="time" domain={[domainMin, domainMax]} tickFormatter={shortTs} tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
+              <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} width={52} tickFormatter={(v: number) => fmtNum(v, 2)} domain={["auto", "auto"]} />
               <Tooltip contentStyle={{ borderRadius: 8, fontSize: 11, border: "1px solid #e5e7eb" }}
                 formatter={(v: number) => [`${fmtNum(v, 2)} ${(stock as PriceResult).currency}`, "Price"]}
                 labelFormatter={(ts: number) => longTs(ts)} />
@@ -297,9 +298,9 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div className={accruals.length || Math.abs(data.nav.dividendAccruals || 0) > 0.005 ? "g5" : "g4"}>
-        <Stat label={`Gross (${account.currency})`} value={fmtCcy(totalGrossEUR, account.currency)} color="#d97706" size="lg" />
+        <Stat label={`Gross (${account.currency})`} value={fmtCcy(totalGrossEUR, account.currency)} />
         <Stat label="Withholding Tax" value={fmtCcy(totalWHEUR, account.currency)} color="#dc2626" />
-        <Stat label="Net" value={fmtCcy(totalGrossEUR + totalWHEUR, account.currency)} color="#16a34a" />
+        <Stat label="Net" value={fmtCcy(totalGrossEUR + totalWHEUR, account.currency)} color={DIV.text} size="lg" />
         <Stat label="Payments" value={dividends.length.toString()} sub={`${Object.keys(bySymbol).length} securities`} />
         {accruals.length > 0 && (
           <Stat label="Dividend accruals" value={fmtCcy(accruedNet, base)} color={ACCRUED}
@@ -321,7 +322,7 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
               <select
                 value={divFilter}
                 onChange={(e) => setDivFilter(e.target.value)}
-                style={{ padding: "5px 10px", border: "1px solid #e5e7eb", borderRadius: 6, fontSize: 12, color: "#374151", background: "#fff", cursor: "pointer", fontFamily: "inherit", outline: "none" }}
+                className="sel"
               >
                 {divFilterOptions.map((o) => (
                   <option key={o.value} value={o.value}>{o.label}</option>
@@ -338,14 +339,14 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                   // a month with nothing in one of the two series keeps its tooltip to the other
                   itemSorter={() => 0}
                   contentStyle={{ borderRadius: 8, fontSize: 12, border: "1px solid #e5e7eb" }} />
-                <Bar dataKey="Net" stackId="m" fill="#16a34a" cursor="pointer" onClick={onBarClick}
+                <Bar dataKey="Net" stackId="m" fill={DIV.received} cursor="pointer" onClick={onBarClick}
                   // round the top only when nothing sits on it
                   shape={(props: unknown) => {
                     const p = props as { payload?: { Accrued?: number; Expected?: number } };
                     return <Rectangle {...(props as object)} radius={p.payload?.Accrued || p.payload?.Expected ? 0 : [4, 4, 0, 0]} />;
                   }}>
                   {filteredChart.map((m) => (
-                    <Cell key={m.key} fill={openMonth && openMonth !== m.key ? "#86d4a3" : "#16a34a"} />
+                    <Cell key={m.key} fill={openMonth && openMonth !== m.key ? DIV.receivedDim : DIV.received} />
                   ))}
                 </Bar>
                 {accruals.length > 0 && (
@@ -355,33 +356,33 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                       return <Rectangle {...(props as object)} radius={p.payload?.Expected ? 0 : [4, 4, 0, 0]} />;
                     }}>
                     {filteredChart.map((m) => (
-                      <Cell key={m.key} fill={openMonth && openMonth !== m.key ? "#fdc89a" : ACCRUED} />
+                      <Cell key={m.key} fill={openMonth && openMonth !== m.key ? DIV.declaredDim : ACCRUED} />
                     ))}
                   </Bar>
                 )}
                 {hasExp && (
-                  <Bar dataKey="Expected" stackId="m" fill="#d1d5db" radius={[4, 4, 0, 0]} cursor="pointer" onClick={onBarClick}>
+                  <Bar dataKey="Expected" stackId="m" fill={DIV.estimatedBar} radius={[4, 4, 0, 0]} cursor="pointer" onClick={onBarClick}>
                     {filteredChart.map((m) => (
-                      <Cell key={m.key} fill={openMonth && openMonth !== m.key ? "#eceef1" : "#d1d5db"} />
+                      <Cell key={m.key} fill={openMonth && openMonth !== m.key ? DIV.estimatedDim : DIV.estimatedBar} />
                     ))}
                   </Bar>
                 )}
               </BarChart>
             </ResponsiveContainer>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px", fontSize: 10.5, color: "#9ca3af", marginTop: 2 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px", fontSize: 11, color: "#9ca3af", marginTop: 2 }}>
               <span>Tap a bar or a month below to see its payments</span>
               {(accruals.length > 0 || hasExp) && (
                 <span style={{ display: "inline-flex", gap: 10, flexWrap: "wrap" }}>
-                  <span><span style={{ color: "#16a34a" }}>■</span> received</span>
+                  <span><span style={{ color: DIV.received }}>■</span> received</span>
                   {accruals.length > 0 && <span><span style={{ color: ACCRUED }}>■</span> accrued, by pay date</span>}
-                  {hasExp && <span><span style={{ color: "#d1d5db" }}>■</span> expected this month, not declared yet</span>}
+                  {hasExp && <span><span style={{ color: DIV.estimatedBar }}>■</span> expected this month, not declared yet</span>}
                 </span>
               )}
             </div>
             {filteredByMonth.length >= 2 && (
               <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 6, marginTop: 8, fontSize: 12, color: "#6b7280" }}>
                 Avg / month:
-                <strong style={{ color: "#16a34a" }}>{fmtCcy(filteredNet / filteredByMonth.length, account.currency)}</strong>
+                <strong style={{ color: DIV.text }}>{fmtCcy(filteredNet / filteredByMonth.length, account.currency)}</strong>
                 <span style={{ color: "#9ca3af" }}>({filteredByMonth.length} months)</span>
               </div>
             )}
@@ -418,12 +419,12 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                       <span style={{ color: "#6b7280", marginRight: 4, fontSize: 10 }}>{isOpen ? "▾" : "▸"}</span>
                       {year} <span style={{ fontSize: 11, fontWeight: 500, color: "#9ca3af", marginLeft: 4 }}>{rows.length} months</span>
                     </td>
-                    <td style={{ textAlign: "right", color: "#d97706", fontWeight: 700 }}>{fmtCcy(gross, account.currency)}</td>
+                    <td style={{ textAlign: "right", fontWeight: 700 }}>{fmtCcy(gross, account.currency)}</td>
                     <td style={{ textAlign: "right", color: "#dc2626", fontWeight: 700 }}>{fmtCcy(wh, account.currency)}</td>
                     <td style={{ textAlign: "right", color: "#d1d5db" }}>—</td>
-                    <td style={{ textAlign: "right", color: "#16a34a", fontWeight: 800 }}>{fmtCcy(net, account.currency)}</td>
+                    <td style={{ textAlign: "right", color: "#111827", fontWeight: 800 }}>{fmtCcy(net, account.currency)}</td>
                     {hasAcc && <td style={{ textAlign: "right", color: yAcc ? ACCRUED : "#d1d5db", fontWeight: 700 }}>{yAcc ? fmtCcy(yAcc, base) : "—"}</td>}
-                    {hasExp && <td style={{ textAlign: "right", color: yExp ? "#6b7280" : "#d1d5db", fontWeight: 700 }}>{yExp ? `~${fmtCcy(yExp, base)}` : "—"}</td>}
+                    {hasExp && <td style={{ textAlign: "right", color: yExp ? EXPECTED : "#d1d5db", fontWeight: 700 }}>{yExp ? `~${fmtCcy(yExp, base)}` : "—"}</td>}
                     <td style={{ textAlign: "right", color: "#6b7280" }}>{filteredGross > 0 ? fmtNum(gross / filteredGross * 100, 2) + "%" : "—"}</td>
                   </tr>
                   {isOpen && (<>
@@ -436,12 +437,12 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                         <span style={{ color: "#9ca3af", marginRight: 4, fontSize: 10 }}>{openMonth === m.key ? "▾" : "▸"}</span>
                         {m.label}
                       </td>
-                      <td style={{ textAlign: "right", color: "#d97706" }}>{paidByKey[key] ? fmtCcy(m.gross, account.currency) : "—"}</td>
+                      <td style={{ textAlign: "right" }}>{paidByKey[key] ? fmtCcy(m.gross, account.currency) : "—"}</td>
                       <td style={{ textAlign: "right", color: "#dc2626" }}>{paidByKey[key] ? fmtCcy(m.wh, account.currency) : "—"}</td>
                       <td style={{ textAlign: "right", color: "#6b7280", fontSize: 12 }}>{m.netOrigStr || "—"}</td>
-                      <td style={{ textAlign: "right", color: "#16a34a", fontWeight: 700 }}>{paidByKey[key] ? fmtCcy(m.net, account.currency) : "—"}</td>
+                      <td style={{ textAlign: "right", color: "#111827", fontWeight: 700 }}>{paidByKey[key] ? fmtCcy(m.net, account.currency) : "—"}</td>
                       {hasAcc && <td style={{ textAlign: "right", color: accrued ? ACCRUED : "#d1d5db", fontWeight: accrued ? 700 : 400 }}>{accrued ? fmtCcy(accrued, base) : "—"}</td>}
-                      {hasExp && <td style={{ textAlign: "right", color: exp ? "#6b7280" : "#d1d5db", fontWeight: exp ? 700 : 400 }}>{exp ? `~${fmtCcy(exp, base)}` : "—"}</td>}
+                      {hasExp && <td style={{ textAlign: "right", color: exp ? EXPECTED : "#d1d5db", fontWeight: exp ? 700 : 400 }}>{exp ? `~${fmtCcy(exp, base)}` : "—"}</td>}
                       <td style={{ textAlign: "right", color: "#9ca3af" }}>{filteredGross > 0 && paidByKey[key] ? fmtNum(m.gross / filteredGross * 100, 2) + "%" : "—"}</td>
                     </tr>
                     {openMonth === m.key && (
@@ -466,10 +467,10 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
               <tfoot>
                 <tr>
                   <td>{divFilter === "all" ? "TOTAL" : divFilterOptions.find((o) => o.value === divFilter)?.label ?? "TOTAL"}</td>
-                  <td style={{ textAlign: "right", color: "#d97706" }}>{fmtCcy(filteredGross, account.currency)}</td>
+                  <td style={{ textAlign: "right" }}>{fmtCcy(filteredGross, account.currency)}</td>
                   <td style={{ textAlign: "right", color: "#dc2626" }}>{fmtCcy(filteredWH, account.currency)}</td>
                   <td style={{ textAlign: "right", color: "#6b7280" }}>{filteredNetOrigStr || "—"}</td>
-                  <td style={{ textAlign: "right", color: "#16a34a" }}>{fmtCcy(filteredNet, account.currency)}</td>
+                  <td style={{ textAlign: "right" }}>{fmtCcy(filteredNet, account.currency)}</td>
                   {hasAcc && <td style={{ textAlign: "right", color: ACCRUED }}>{fmtCcy(filteredChart.reduce((s, m) => s + m.accrued, 0), base)}</td>}
                   {hasExp && <td style={{ textAlign: "right", color: "#6b7280" }}>~{fmtCcy(filteredChart.reduce((s, m) => s + m.expected, 0), base)}</td>}
                   <td style={{ textAlign: "right", color: "#9ca3af" }}>100,00%</td>
@@ -514,7 +515,7 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                           {showOrig && (
                             <div style={{ fontSize: 12, fontWeight: 600, color: "#6b7280" }}>{fmtNum(tN_orig, 2)} {divCcy}</div>
                           )}
-                          <div style={{ fontSize: 15, fontWeight: 700, color: "#16a34a" }}>{fmtCcy(tN, account.currency)}</div>
+                          <div style={{ fontSize: 16, fontWeight: 700, color: DIV.text }}>{fmtCcy(tN, account.currency)}</div>
                           {tW !== 0 && <div style={{ fontSize: 11, color: "#dc2626" }}>({fmtCcy(tG, account.currency)} gross)</div>}
                         </div>
                         <span style={{ color: "#9ca3af", fontSize: 12 }}>{isOpen ? "▲" : "▼"}</span>
@@ -639,7 +640,7 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                             <select
                               value={secFilter}
                               onChange={e => setSecFilter(e.target.value)}
-                              style={{ padding: "4px 10px", border: "1px solid #e5e7eb", borderRadius: 6, fontSize: 12, color: "#374151", background: "#fff", cursor: "pointer", fontFamily: "inherit", outline: "none" }}
+                              className="sel"
                             >
                               {secFilterOpts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                             </select>
@@ -667,13 +668,13 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                             <ResponsiveContainer width="100%" height={85}>
                               <LineChart data={perShareSeries} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
                                 <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
-                                <XAxis dataKey="ts" type="number" scale="time" domain={[chartDomainMin, chartDomainMax]} ticks={perShareSeries.map(r => r.ts)} tickFormatter={shortTs} tick={{ fontSize: 9, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
-                                <YAxis tick={{ fontSize: 9, fill: "#9ca3af" }} axisLine={false} tickLine={false} width={52} tickFormatter={(v: number) => v.toFixed(4)} domain={["auto", "auto"]} />
+                                <XAxis dataKey="ts" type="number" scale="time" domain={[chartDomainMin, chartDomainMax]} ticks={perShareSeries.map(r => r.ts)} tickFormatter={shortTs} tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
+                                <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} width={52} tickFormatter={(v: number) => v.toFixed(4)} domain={["auto", "auto"]} />
                                 <Tooltip contentStyle={{ borderRadius: 8, fontSize: 11, border: "1px solid #e5e7eb" }} formatter={(v: number) => [`${v.toFixed(4)} ${perShareSeries[0].currency}/sh`, "Per share"]} labelFormatter={(ts: number) => longTs(ts)} />
                                 {avgPerShare != null && (
-                                  <ReferenceLine y={avgPerShare} stroke="#d1d5db" strokeDasharray="4 3" label={{ value: `avg ${avgPerShare.toFixed(4)}`, position: "right", fontSize: 9, fill: "#9ca3af" }} />
+                                  <ReferenceLine y={avgPerShare} stroke="#d1d5db" strokeDasharray="4 3" label={{ value: `avg ${avgPerShare.toFixed(4)}`, position: "right", fontSize: 10, fill: "#9ca3af" }} />
                                 )}
-                                <Line type="monotone" dataKey="perShare" stroke="#16a34a" strokeWidth={2} dot={{ r: 4, fill: "#16a34a", strokeWidth: 0 }} connectNulls />
+                                <Line type="monotone" dataKey="perShare" stroke={DIV.received} strokeWidth={2} dot={{ r: 4, fill: DIV.received, strokeWidth: 0 }} connectNulls />
                               </LineChart>
                             </ResponsiveContainer>
                           </div>
@@ -688,10 +689,10 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                             <ResponsiveContainer width="100%" height={85}>
                               <LineChart data={amountSeries} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
                                 <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
-                                <XAxis dataKey="ts" type="number" scale="time" domain={[chartDomainMin, chartDomainMax]} ticks={amountSeries.map(r => r.ts)} tickFormatter={shortTs} tick={{ fontSize: 9, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
-                                <YAxis tick={{ fontSize: 9, fill: "#9ca3af" }} axisLine={false} tickLine={false} width={52} tickFormatter={(v: number) => fmtNum(v, 4)} domain={["auto", "auto"]} />
+                                <XAxis dataKey="ts" type="number" scale="time" domain={[chartDomainMin, chartDomainMax]} ticks={amountSeries.map(r => r.ts)} tickFormatter={shortTs} tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
+                                <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} width={52} tickFormatter={(v: number) => fmtNum(v, 4)} domain={["auto", "auto"]} />
                                 <Tooltip contentStyle={{ borderRadius: 8, fontSize: 11, border: "1px solid #e5e7eb" }} formatter={(v: number) => [`${fmtNum(v, 4)} ${amountCcy}`, "Amount"]} labelFormatter={(ts: number) => longTs(ts)} />
-                                <ReferenceLine y={avgAmount} stroke="#d1d5db" strokeDasharray="4 3" label={{ value: "avg", position: "right", fontSize: 9, fill: "#9ca3af" }} />
+                                <ReferenceLine y={avgAmount} stroke="#d1d5db" strokeDasharray="4 3" label={{ value: "avg", position: "right", fontSize: 10, fill: "#9ca3af" }} />
                                 <Line type="monotone" dataKey="amount" stroke="#2563eb" strokeWidth={2} dot={{ r: 4, fill: "#2563eb", strokeWidth: 0 }} connectNulls />
                               </LineChart>
                             </ResponsiveContainer>
@@ -707,8 +708,8 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                             <ResponsiveContainer width="100%" height={75}>
                               <LineChart data={sharesSeries} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
                                 <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
-                                <XAxis dataKey="ts" type="number" scale="time" domain={[chartDomainMin, chartDomainMax]} ticks={sharesSeries.map(r => r.ts)} tickFormatter={shortTs} tick={{ fontSize: 9, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
-                                <YAxis tick={{ fontSize: 9, fill: "#9ca3af" }} axisLine={false} tickLine={false} width={52} tickFormatter={(v: number) => fmtNum(v, 0)} domain={[0, "auto"]} />
+                                <XAxis dataKey="ts" type="number" scale="time" domain={[chartDomainMin, chartDomainMax]} ticks={sharesSeries.map(r => r.ts)} tickFormatter={shortTs} tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
+                                <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} width={52} tickFormatter={(v: number) => fmtNum(v, 0)} domain={[0, "auto"]} />
                                 <Tooltip contentStyle={{ borderRadius: 8, fontSize: 11, border: "1px solid #e5e7eb" }} formatter={(v: number) => [`${fmtNum(v, 0)} shares`, "Qualifying"]} labelFormatter={(ts: number) => longTs(ts)} />
                                 <Line type="stepAfter" dataKey="qty" stroke="#9333ea" strokeWidth={2} dot={{ r: 4, fill: "#9333ea", strokeWidth: 0 }} connectNulls />
                               </LineChart>
@@ -735,11 +736,11 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                               return (
                                 <tr key={j}>
                                   <td style={{ color: "#9ca3af" }}>{fmtDate(d.date || parseIBDate(d.dateTime))}</td>
-                                  <td style={{ textAlign: "right", color: "#16a34a", fontWeight: 600 }}>{fmtNum(d.amount, 4)} {d.currency}</td>
+                                  <td style={{ textAlign: "right", fontWeight: 600 }}>{fmtNum(d.amount, 4)} {d.currency}</td>
                                   <td style={{ color: "#9ca3af" }}>{d.currency}</td>
                                   <td style={{ textAlign: "right", color: "#6b7280" }}>{perShare != null ? `${fmtNum(perShare, 4)} ${d.currency}/sh` : "—"}</td>
                                   <td style={{ textAlign: "right", color: "#9ca3af" }}>{fmtNum(d.fxRate, 4)}</td>
-                                  <td style={{ textAlign: "right", color: "#16a34a", fontWeight: 700 }}>{fmtCcy(d.amount * d.fxRate, account.currency)}</td>
+                                  <td style={{ textAlign: "right", color: "#111827", fontWeight: 700 }}>{fmtCcy(d.amount * d.fxRate, account.currency)}</td>
                                 </tr>
                               );
                             })}

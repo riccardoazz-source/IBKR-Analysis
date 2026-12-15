@@ -201,7 +201,7 @@ export default function BenchmarksTab({ data, benchmarks, setBenchmarks }: Props
             </div>
           </div>
           <button className="btn-p" onClick={load} disabled={loading}>
-            {loading ? "Loading…" : "📈 Load benchmarks"}
+            {loading ? "Loading…" : "Load benchmarks"}
           </button>
         </div>
         {log && (

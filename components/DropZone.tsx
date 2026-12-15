@@ -22,7 +22,7 @@ export default function DropZone({ onLoad }: DropZoneProps) {
   };
 
   return (
-    <div style={{ background: "#f8f9fa", minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+    <div style={{ background: "#f9fafb", minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
       <div style={{ width: 520 }}>
         <div style={{ textAlign: "center", marginBottom: 28 }}>
           <div style={{ fontSize: 28, fontWeight: 700, color: "#111827", marginBottom: 4 }}>IBKR Monitor</div>

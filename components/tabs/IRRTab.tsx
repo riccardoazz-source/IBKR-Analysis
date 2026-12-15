@@ -106,8 +106,8 @@ function StockDetail({ symbol, isin, currency, trades, to }: {
           <ResponsiveContainer width="100%" height={160}>
             <LineChart data={seriesWithTrades} margin={{ top: 14, right: 8, left: 0, bottom: 4 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
-              <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#9ca3af" }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
-              <YAxis tick={{ fontSize: 9, fill: "#9ca3af" }} axisLine={false} tickLine={false} width={55}
+              <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
+              <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} width={55}
                 tickFormatter={(v: number) => fmtNum(v, 2)} domain={["auto", "auto"]} />
               <Tooltip contentStyle={{ borderRadius: 8, fontSize: 11, border: "1px solid #e5e7eb" }}
                 formatter={(v: number) => [`${fmtNum(v, 2)} ${stock.currency}`, "Price"]} />
@@ -362,8 +362,8 @@ export default function IRRTab({ data, portIrr, irrNote }: Props) {
                   >
                     <td>
                       <strong>{p.symbol}</strong>
-                      {p.position < 0 && <span style={{ marginLeft: 6, fontSize: 9, fontWeight: 700, color: "#dc2626", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 4, padding: "1px 4px" }}>SHORT</span>}
-                      {p.isin && <div style={{ fontSize: 9, color: "#9ca3af", fontWeight: 400 }}>{p.isin}</div>}
+                      {p.position < 0 && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: "#dc2626", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 4, padding: "1px 4px" }}>SHORT</span>}
+                      {p.isin && <div style={{ fontSize: 10, color: "#9ca3af", fontWeight: 400 }}>{p.isin}</div>}
                     </td>
                     <td style={{ color: "#9ca3af", fontSize: 11 }}>{p.currency}</td>
                     <td style={{ textAlign: "right", color: "#6b7280" }}>{fmtNum(p.position, 0)}</td>
@@ -461,8 +461,8 @@ export default function IRRTab({ data, portIrr, irrNote }: Props) {
                     >
                       <td>
                         <strong>{r.sym}</strong>
-                        {r.openedShort && <span style={{ marginLeft: 6, fontSize: 9, fontWeight: 700, color: "#dc2626", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 4, padding: "1px 4px" }}>SHORT</span>}
-                        {r.description && <div style={{ fontSize: 9, color: "#9ca3af", fontWeight: 400 }}>{r.description}</div>}
+                        {r.openedShort && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: "#dc2626", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 4, padding: "1px 4px" }}>SHORT</span>}
+                        {r.description && <div style={{ fontSize: 10, color: "#9ca3af", fontWeight: 400 }}>{r.description}</div>}
                       </td>
                       <td style={{ color: "#9ca3af", fontSize: 11, whiteSpace: "nowrap" }}>
                         {fmtDate(r.firstDate)}{r.holdingDays != null ? ` · ${r.holdingDays}d` : ""}

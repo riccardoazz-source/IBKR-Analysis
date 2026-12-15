@@ -100,7 +100,7 @@ export default function OverviewTab({ data }: { data: ParsedData; benchmarks?: B
                   <tr key={p.symbol + i}>
                     <td>
                       <span style={{ color: COLORS[i % 12], marginRight: 5 }}>●</span><strong>{p.symbol}</strong>
-                      {p.position < 0 && <span style={{ marginLeft: 6, fontSize: 9, fontWeight: 700, color: "#dc2626", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 4, padding: "1px 4px" }}>SHORT</span>}
+                      {p.position < 0 && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: "#dc2626", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 4, padding: "1px 4px" }}>SHORT</span>}
                     </td>
                     <td style={{ fontSize: 11 }}><span className="pill pill-b">{p.subCategory || p.assetClass || "—"}</span></td>
                     <td style={{ textAlign: "right" }}>{fmtNum(p.position, 2)}</td>

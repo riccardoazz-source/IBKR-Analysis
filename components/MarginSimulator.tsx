@@ -22,7 +22,7 @@ interface Saved {
 }
 
 const STATUS: Record<MarginStatus, { label: string; color: string; bg: string; border: string; text: string }> = {
-  call:     { label: "Margin call", color: "#b91c1c", bg: "#fef2f2", border: "#fecaca", text: "Excess liquidity is gone: IBKR would start selling." },
+  call:     { label: "Margin call", color: "#dc2626", bg: "#fef2f2", border: "#fecaca", text: "Excess liquidity is gone: IBKR would start selling." },
   critical: { label: "Critical",    color: "#c2410c", bg: "#fff7ed", border: "#fed7aa", text: "Very little room: a small fall would trigger a margin call." },
   warning:  { label: "Watch",       color: "#b45309", bg: "#fffbeb", border: "#fde68a", text: "Some room, but a normal correction would use most of it." },
   safe:     { label: "Safe",        color: "#15803d", bg: "#f0fdf4", border: "#bbf7d0", text: "Plenty of room above the maintenance requirement." },
@@ -44,7 +44,7 @@ function Slider({ label, value, min, max, step = 1, onChange, show, marks }: {
   return (
     <div style={{ marginBottom: 12 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-        <span style={{ fontSize: 12.5, color: "#4b5563" }}>{label}</span>
+        <span style={{ fontSize: 13, color: "#374151" }}>{label}</span>
         <strong style={{ fontSize: 20, color: "#111827" }}>{show}</strong>
       </div>
       <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(+e.target.value)}
@@ -94,7 +94,7 @@ function Compare({ now, after, base }: { now: MarginState; after: MarginState; b
           const better = r.good == null || Math.abs(ch) < 1e-9 ? null : (r.good === "up") === ch > 0;
           return (
             <tr key={r.label}>
-              <td style={{ color: "#4b5563", whiteSpace: "normal" }}>{r.label}</td>
+              <td style={{ color: "#374151", whiteSpace: "normal" }}>{r.label}</td>
               <td style={{ textAlign: "right", color: "#6b7280" }}>{r.fmt(r.a)}</td>
               <td style={{ textAlign: "right", fontWeight: 700, color: better == null ? "#111827" : better ? "#15803d" : "#dc2626" }}>{r.fmt(r.b)}</td>
             </tr>
@@ -108,7 +108,7 @@ function Compare({ now, after, base }: { now: MarginState; after: MarginState; b
 function Verdict({ st, children }: { st: MarginStatus; children: React.ReactNode }) {
   const s = STATUS[st];
   return (
-    <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, background: s.bg, border: `1px solid ${s.border}`, color: s.color, fontSize: 12.5 }}>
+    <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, background: s.bg, border: `1px solid ${s.border}`, color: s.color, fontSize: 13 }}>
       {children}
     </div>
   );
@@ -265,15 +265,15 @@ export default function MarginSimulator({ data }: { data: ParsedData }) {
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <div style={{ padding: "10px 12px", borderRadius: 8, background: borrowNow > 0 ? "#f0fdf4" : "#fef2f2", border: `1px solid ${borrowNow > 0 ? "#bbf7d0" : "#fecaca"}` }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: borrowNow > 0 ? "#15803d" : "#b91c1c", textTransform: "uppercase", letterSpacing: ".05em" }}>You can still borrow</div>
-              <div style={{ fontSize: 26, fontWeight: 700, color: borrowNow > 0 ? "#15803d" : "#b91c1c" }}>{fmtCcy(borrowNow, base)}</div>
-              <div style={{ fontSize: 12, color: "#4b5563" }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: borrowNow > 0 ? "#15803d" : "#dc2626", textTransform: "uppercase", letterSpacing: ".05em" }}>You can still borrow</div>
+              <div style={{ fontSize: 26, fontWeight: 700, color: borrowNow > 0 ? "#15803d" : "#dc2626" }}>{fmtCcy(borrowNow, base)}</div>
+              <div style={{ fontSize: 12, color: "#374151" }}>
                 {borrowNow > 0
                   ? <>and still take a −{surviveX}% fall without a margin call · leverage {fmtNum(afterSafe.mkt / afterSafe.nlv, 2)}x, debt {fmtCcy(Math.max(0, borrowNow - cash), base)}</>
                   : <>Already past that: today a fall of −{pct(md)} would bring a margin call. Lower the target or see Deposit below.</>}
               </div>
             </div>
-            <div style={{ padding: "8px 12px", borderRadius: 8, background: "#f9fafb", border: "1px solid #e5e7eb", fontSize: 12, color: "#4b5563" }}>
+            <div style={{ padding: "8px 12px", borderRadius: 8, background: "#f9fafb", border: "1px solid #e5e7eb", fontSize: 12, color: "#374151" }}>
               IBKR would let you open up to <strong>{fmtCcy(ibkrMax, base)}</strong> (initial margin {pct(newRate.init, 2)})
               {ibkrMax > 0 && <> — at that level a fall of just <strong style={{ color: dropColor(maxDrop(afterMax)) }}>−{pct(maxDrop(afterMax))}</strong> would trigger a margin call.</>}
             </div>
@@ -345,7 +345,7 @@ export default function MarginSimulator({ data }: { data: ParsedData }) {
               <Verdict st={marginStatus(deposited)}>
                 After depositing {fmtCcy(dep, base)} the portfolio could take a fall of <strong>−{pct(maxDrop(deposited))}</strong> (now −{pct(md)}).
               </Verdict>
-              <div style={{ fontSize: 12, color: "#4b5563", marginTop: 10 }}>
+              <div style={{ fontSize: 12, color: "#374151", marginTop: 10 }}>
                 To survive a fall of −{surviveX}% (the target above) you would need to deposit{" "}
                 <strong>{fmtCcy(Math.max(0, (surviveX / 100) * (now.mkt - now.maint) - excess(now)), base)}</strong>.
                 For excess liquidity at 100% of maintenance: <strong>{fmtCcy(depositForRatio(now, 1), base)}</strong>.
@@ -366,7 +366,7 @@ export default function MarginSimulator({ data }: { data: ParsedData }) {
         </button>
         {showRates && (
           <div style={{ marginTop: 12 }}>
-            <div style={{ fontSize: 12, color: "#4b5563", marginBottom: 8 }}>
+            <div style={{ fontSize: 12, color: "#374151", marginBottom: 8 }}>
               <strong>Actual figures from IBKR</strong> (optional): in the IBKR app, Account → Margin, copy the maintenance and initial margin. They replace the estimate until you clear them; refresh them after big moves.
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 14 }}>
@@ -377,7 +377,7 @@ export default function MarginSimulator({ data }: { data: ParsedData }) {
               {saved.ibkr && <button className="btn-s" onClick={() => update({ ...saved, ibkr: null })}>Use the estimate</button>}
             </div>
 
-            <div style={{ fontSize: 12, color: "#4b5563", marginBottom: 6 }}>
+            <div style={{ fontSize: 12, color: "#374151", marginBottom: 6 }}>
               <strong>Per holding</strong> — IBKR shows them per position (Margin requirements). Estimated maintenance: <strong style={{ color: "#b45309" }}>{fmtCcy(est.maint, base)}</strong>, initial: <strong style={{ color: "#2563eb" }}>{fmtCcy(est.init, base)}</strong>.
             </div>
             <div className="tbl-x"><table className="tbl-compact stack-sm">
@@ -394,7 +394,7 @@ export default function MarginSimulator({ data }: { data: ParsedData }) {
                   const set = (init: number, maint: number) => update({ ...saved, rates: { ...(saved.rates || {}), [h.symbol]: [init, maint] } });
                   const inp = (v: number, on: (x: number) => void) => (
                     <input type="number" inputMode="decimal" step={0.5} value={+(v * 100).toFixed(2)} onChange={(e) => on(parseFloat(e.target.value) || 0)}
-                      style={{ width: 70, textAlign: "right", padding: "3px 6px", border: "1px solid #d1d5db", borderRadius: 5, fontSize: 12.5, fontFamily: "inherit" }} />
+                      style={{ width: 70, textAlign: "right", padding: "3px 6px", border: "1px solid #d1d5db", borderRadius: 5, fontSize: 13, fontFamily: "inherit" }} />
                   );
                   return (
                     <tr key={h.symbol}>

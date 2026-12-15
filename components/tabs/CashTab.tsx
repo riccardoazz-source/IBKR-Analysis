@@ -128,16 +128,16 @@ export default function CashTab({ data }: { data: ParsedData }) {
       {marginTotal > 0 && (
         // One compact line per currency in debit: the amount, its value in the
         // base currency and the rate — the same weight as the cards around it.
-        <div className="card" style={{ border: "1px solid #fde68a", background: "#fffdf5", padding: "10px 14px" }}>
+        <div className="card" style={{ border: "1px solid #fde68a", background: "#fffbeb", padding: "10px 14px" }}>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
             <span className="st" style={{ marginBottom: 0 }}>⚠ Margin debt</span>
             {perCcyMargin.length === 0 && (
-              <span style={{ fontSize: 15, fontWeight: 700, color: "#d97706" }}>{fmtCcy(-marginTotal, account.currency)}</span>
+              <span style={{ fontSize: 16, fontWeight: 700, color: "#d97706" }}>{fmtCcy(-marginTotal, account.currency)}</span>
             )}
           </div>
           {perCcyMargin.map((b) => (
             <div key={b.currency} style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap", marginTop: 6 }}>
-              <span style={{ fontSize: 15, fontWeight: 700, color: "#d97706" }}>{fmtNum(b.endingCash, 2)} {sym(b.currency)}</span>
+              <span style={{ fontSize: 16, fontWeight: 700, color: "#d97706" }}>{fmtNum(b.endingCash, 2)} {sym(b.currency)}</span>
               <span style={{ fontSize: 12, color: "#6b7280" }}>
                 = <strong style={{ color: "#374151" }}>{fmtCcy(b.endingCash * b.fxRate, account.currency)}</strong>
                 {b.currency !== account.currency && <span style={{ color: "#9ca3af" }}> @ {fmtNum(b.fxRate, 4)}</span>}
@@ -156,7 +156,7 @@ export default function CashTab({ data }: { data: ParsedData }) {
             <select
               value={cashFilter}
               onChange={(e) => setCashFilter(e.target.value)}
-              style={{ padding: "5px 10px", border: "1px solid #e5e7eb", borderRadius: 6, fontSize: 12, color: "#374151", background: "#fff", cursor: "pointer", fontFamily: "inherit", outline: "none" }}
+              className="sel"
             >
               {filterOptions.map((o) => (
                 <option key={o.value} value={o.value}>{o.label}</option>
@@ -212,7 +212,7 @@ export default function CashTab({ data }: { data: ParsedData }) {
             ["Interest accruals", (nav.interestAccruals || 0) > 0 ? nav.interestAccruals : 0, "accrued, not yet credited"],
           ].filter((r) => Math.abs((r[1] as number) || 0) > 0.005).map(([l, v, note]) => (
             <div key={String(l)} style={{ display: "flex", justifyContent: "space-between", padding: "4px 0 4px 8px", fontSize: 13, borderBottom: "1px solid #f9fafb" }}>
-              <span style={{ color: "#6b7280" }}>{l} <span style={{ fontSize: 10.5, color: "#9ca3af" }}>· {note}</span></span>
+              <span style={{ color: "#6b7280" }}>{l} <span style={{ fontSize: 11, color: "#9ca3af" }}>· {note}</span></span>
               <span className={(v as number) >= 0 ? "pos" : "neg"} style={{ fontWeight: 500 }}>{fmtCcy(v as number, account.currency)}</span>
             </div>
           ))}
@@ -257,7 +257,7 @@ export default function CashTab({ data }: { data: ParsedData }) {
               <span>
                 {fmtNum(b.endingCash, 2)} {b.currency}{b.endingCash < 0 ? " · debit" : ""}
                 {b.currency !== account.currency && (
-                  <span style={{ color: b.fxSource === "unknown" ? "#d97706" : "#c0c4cc", marginLeft: 6, fontSize: 10.5 }}
+                  <span style={{ color: b.fxSource === "unknown" ? "#d97706" : "#d1d5db", marginLeft: 6, fontSize: 11 }}
                     title={`Rate source: ${b.fxSource}`}>
                     {b.fxSource === "unknown" ? "rate unknown" : `@ ${fmtNum(b.fxRate, 4)}`}
                   </span>
@@ -267,7 +267,7 @@ export default function CashTab({ data }: { data: ParsedData }) {
             </div>
           ))}
           {(Math.abs(fxGap) > 0.5 || fxUnknown.length > 0) && (
-            <div style={{ fontSize: 10.5, color: "#b45309", padding: "3px 0 3px 16px" }}>
+            <div style={{ fontSize: 11, color: "#b45309", padding: "3px 0 3px 16px" }}>
               {fxUnknown.length > 0 ? `No FX rate found for ${fxUnknown.join(", ")} — add Conversion Rates to the Flex Query. ` : ""}
               {Math.abs(fxGap) > 0.5 ? `IBKR's own total differs from the converted lines by ${fmtCcy(fxGap, account.currency)} (rounding of rates or timing).` : ""}
             </div>
