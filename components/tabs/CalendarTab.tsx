@@ -202,6 +202,19 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
   const monthTotal = monthPays.reduce((s, d) => s + amt(d), 0);
   const monthReceived = monthPays.filter((d) => d.status === "received").reduce((s, d) => s + amt(d), 0);
   const agenda = days.filter((d) => d.startsWith(month) && byDay[d]?.length);
+  // Where today falls in the month's list: before its first day still ahead.
+  const todayAt = realToday.startsWith(month) ? (() => {
+    const i = agenda.findIndex((d) => d >= realToday);
+    return i < 0 ? agenda.length : i;
+  })() : -1;
+  const todayLine = (
+    <div key="today-line" style={{ display: "flex", alignItems: "center", gap: 8, margin: "6px 0 2px" }}>
+      <span style={{ fontSize: 10, fontWeight: 700, color: "#fff", background: "#dc2626", borderRadius: 4, padding: "1px 6px", letterSpacing: ".04em" }}>
+        TODAY · {fmtShortDay(realToday).toUpperCase()}
+      </span>
+      <span style={{ flex: 1, height: 2, background: "#dc2626", borderRadius: 1 }} />
+    </div>
+  );
   const usCount = holdings.filter((h) => h.isin.toUpperCase().startsWith("US")).length;
 
   const chip = (e: Ev) => {
@@ -291,8 +304,8 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
       <div className="card">
         <div className="st">{monthLabel(month)} · day by day</div>
         {agenda.length === 0 && <div style={{ fontSize: 13, color: "#9ca3af" }}>No dividend dates this month.</div>}
-        {agenda.map((d) => (
-          <div key={d} style={{ borderTop: "1px solid #f3f4f6", padding: "8px 0" }}>
+        {agenda.map((d, i) => [i === todayAt && todayLine, (
+          <div key={d} style={{ borderTop: i === todayAt ? "none" : "1px solid #f3f4f6", padding: "8px 0", opacity: d < realToday ? 0.55 : 1 }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: d === realToday ? "#16a34a" : "#6b7280", textTransform: "uppercase", letterSpacing: ".04em", marginBottom: 4 }}>
               {fmtShortDay(d)} {d >= realToday && <span style={{ fontWeight: 400, textTransform: "none" }}>· {relDays(d, realToday)}</span>}
             </div>
@@ -300,7 +313,7 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
               const col = e.kind === "pay" ? STATUS_COLOR[e.div.status] : KIND_COLOR[e.kind];
               return (
                 <button key={e.kind + e.div.id} onClick={() => setSel(e.div)}
-                  style={{ display: "flex", width: "100%", alignItems: "center", gap: 8, padding: "5px 0", background: "none", border: 0, cursor: "pointer", textAlign: "left" }}>
+                  style={{ display: "flex", width: "100%", alignItems: "center", gap: 8, padding: "5px 0", background: "none", border: 0, cursor: "pointer", textAlign: "left", color: "#111827" }}>
                   <span style={{ width: 8, height: 8, borderRadius: 4, background: col, flex: "none" }} />
                   <span style={{ fontWeight: 700, fontSize: 13, flex: "none" }}>{e.div.symbol}</span>
                   <span style={{ fontSize: 12, color: "#9ca3af", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>{e.div.name}</span>
@@ -314,7 +327,8 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
               );
             })}
           </div>
-        ))}
+        )])}
+        {todayAt === agenda.length && agenda.length > 0 && todayLine}
         <div className="note">
           Pay dates: IBKR (received and declared), otherwise estimated from each holding&apos;s usual rhythm.
           Ex-dates: IBKR&apos;s dividend accruals, or Yahoo where its amounts match yours.
