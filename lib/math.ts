@@ -48,58 +48,119 @@ export interface TWRResult {
   noDiv: number | null;
 }
 
+export interface Flow {
+  /** when it was booked (ms) */
+  ts: number;
+  /** base currency; positive = money in */
+  amount: number;
+}
+
+const growth = (r: number) => Math.abs(Math.log(Math.max(1e-6, 1 + r)));
+
+/**
+ * Daily time-weighted return as growth indices: total[i] / price[i] are what
+ * 1 invested at the statement's start had become by dailyNav[i] (price also
+ * leaves out the dividends paid). Each day's return is its NAV change net of
+ * the money moved in or out that day.
+ *
+ * Flows have to land on the day the NAV takes them in, or a small account's
+ * returns go wild: a deposit counted a day early reads as a fall, a day late
+ * as a jump, and the two don't cancel. So each flow is first moved to the
+ * next day with a NAV (a deposit booked on a weekend or holiday otherwise
+ * matched no day at all and was taken for profit), then, within two days
+ * either side, to the day where it best explains the NAV's move.
+ */
+export function twrIndex(
+  dailyNav: DailyNavPoint[],
+  startNAV: number,
+  flows: Flow[],
+  dividends: Flow[] = [],
+): { total: number[]; price: number[] } {
+  const n = dailyNav.length;
+  if (!n) return { total: [], price: [] };
+  const keys = dailyNav.map((p) => dayKey(+p.date));
+  // index of the first NAV day on or after ts; -1 when after the last one
+  const dayOf = (ts: number) => {
+    const k = dayKey(ts);
+    let lo = 0, hi = n;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (keys[m] < k) lo = m + 1; else hi = m; }
+    return lo < n ? lo : -1;
+  };
+
+  const F = new Array<number>(n).fill(0);
+  const D = new Array<number>(n).fill(0);
+  const placed: { i: number; amount: number }[] = [];
+  flows.forEach((f) => {
+    const i = dayOf(f.ts);
+    if (i < 0 || !f.amount) return;
+    F[i] += f.amount;
+    placed.push({ i, amount: f.amount });
+  });
+  dividends.forEach((d) => { const i = dayOf(d.ts); if (i >= 0) D[i] += d.amount; });
+
+  const prevOf = (j: number) => (j === 0 ? startNAV : dailyNav[j - 1].total);
+  const raw = (j: number, extra = 0) => {
+    const prev = prevOf(j);
+    const flow = F[j];
+    const denom = prev + Math.max(0, flow);
+    if (!(denom > 0) || !isFinite(dailyNav[j].total)) return 0;
+    const r = (dailyNav[j].total - extra - prev - flow) / denom;
+    return isFinite(r) ? r : 0;
+  };
+  // a day still beyond −90% / +200% after alignment is a data glitch: left out
+  const ret = (j: number, extra = 0) => { const r = raw(j, extra); return r > -0.9 && r < 2 ? r : 0; };
+
+  // Align each flow with the NAV move it explains.
+  const SPAN = 2;
+  placed.forEach((f) => {
+    const lo = Math.max(0, f.i - SPAN), hi = Math.min(n - 1, f.i + SPAN);
+    // judged on the unfiltered returns: a misplaced flow must cost, not vanish in the filter
+    const cost = () => { let c = 0; for (let j = lo; j <= hi; j++) c += growth(raw(j)); return c; };
+    let best = f.i, bestCost = cost();
+    F[f.i] -= f.amount;
+    for (let s = lo; s <= hi; s++) {
+      if (s === f.i) continue;
+      F[s] += f.amount;
+      const c = cost() + Math.abs(s - f.i) * 1e-4; // keep the booked day unless another is clearly better
+      if (c < bestCost) { best = s; bestCost = c; }
+      F[s] -= f.amount;
+    }
+    F[best] += f.amount;
+    f.i = best;
+  });
+
+  const total: number[] = [];
+  const price: number[] = [];
+  let t = 1, p = 1;
+  for (let j = 0; j < n; j++) {
+    t *= 1 + ret(j);
+    p *= 1 + ret(j, D[j]);
+    total.push(t);
+    price.push(p);
+  }
+  return { total, price };
+}
+
+/** Money in and out of the account, as twrIndex takes it. */
+export function cashFlows(deposits: CashTxn[], transfers: Transfer[]): Flow[] {
+  return [
+    ...deposits.filter((d) => d.date).map((d) => ({ ts: +d.date!, amount: d.amount * d.fxRate })),
+    ...(transfers || []).filter((t) => t.date).map((t) => ({ ts: +t.date!, amount: t.amount * t.fxRate })),
+  ];
+}
+
 export function computeTWR(
   dailyNav: DailyNavPoint[],
   startNAV: number,
   deposits: CashTxn[],
   dividends: CashTxn[],
-  transfers: Transfer[]
+  transfers: Transfer[],
+  extraFlows: Flow[] = [],
 ): TWRResult {
   if (!dailyNav || dailyNav.length < 1) return { twr: null, noDiv: null };
-
-  const depMap: Record<string, number> = {};
-  const divMap: Record<string, number> = {};
-
-  deposits.forEach((d) => {
-    const dt = d.date;
-    if (!dt) return;
-    const k = dayKey(+dt);
-    depMap[k] = (depMap[k] || 0) + d.amount * d.fxRate;
-  });
-
-  (transfers || []).forEach((t) => {
-    if (!t.date) return;
-    const k = dayKey(+t.date);
-    depMap[k] = (depMap[k] || 0) + t.amount * t.fxRate;
-  });
-
-  dividends.forEach((d) => {
-    const dt = d.date;
-    if (!dt) return;
-    const k = dayKey(+dt);
-    divMap[k] = (divMap[k] || 0) + d.amount * d.fxRate;
-  });
-
-  let cumTWR = 1;
-  let cumNoDiv = 1;
-
-  dailyNav.forEach((pt, i) => {
-    const k = dayKey(+pt.date);
-    const prevNav = i === 0 ? startNAV : dailyNav[i - 1].total;
-    const dep = depMap[k] || 0;
-    const div = divMap[k] || 0;
-    const denom = prevNav + Math.max(0, dep);
-
-    if (denom > 0 && isFinite(pt.total)) {
-      const r = (pt.total - prevNav - dep) / denom;
-      if (isFinite(r) && r > -0.9 && r < 2) cumTWR *= 1 + r;
-
-      const rnd = (pt.total - div - prevNav - dep) / denom;
-      if (isFinite(rnd) && rnd > -0.9 && rnd < 2) cumNoDiv *= 1 + rnd;
-    }
-  });
-
-  return { twr: cumTWR - 1, noDiv: cumNoDiv - 1 };
+  const divs = dividends.filter((d) => d.date).map((d) => ({ ts: +d.date!, amount: d.amount * d.fxRate }));
+  const { total, price } = twrIndex(dailyNav, startNAV, [...cashFlows(deposits, transfers), ...extraFlows], divs);
+  return { twr: total[total.length - 1] - 1, noDiv: price[price.length - 1] - 1 };
 }
 
 export function modDietz(

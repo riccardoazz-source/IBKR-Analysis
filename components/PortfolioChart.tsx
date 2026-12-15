@@ -7,7 +7,7 @@ import {
 import { fmtCcy, fmtNum, fmtPct, fmtDateS, dayKey } from "@/lib/formatters";
 import type { ParsedData } from "@/lib/types";
 import { parseIBDate } from "@/lib/parser";
-import { computeTWR } from "@/lib/math";
+import { twrIndex, cashFlows } from "@/lib/math";
 
 interface Props {
   data: ParsedData;
@@ -49,61 +49,31 @@ export default function PortfolioChart({ data }: Props) {
     };
   }, [nav, deposits, transfers, assetIn]);
 
+  // Money in and out, with the asset transfer at the day it was inferred to arrive.
+  const flows = useMemo(() => [
+    ...cashFlows(deposits.map((d) => ({ ...d, date: d.date || parseIBDate(d.dateTime) })), transfers || []),
+    ...(assetIn.amount && isFinite(assetIn.ts) ? [{ ts: assetIn.ts, amount: assetIn.amount }] : []),
+  ], [deposits, transfers, assetIn]);
+  const divFlows = useMemo(() => dividends
+    .map((d) => ({ ts: +(d.date || parseIBDate(d.dateTime) || 0), amount: d.amount * d.fxRate }))
+    .filter((d) => d.ts > 0), [dividends]);
+
+  // Time-weighted return, as IBKR shows it (lib/math twrIndex): idxTotal /
+  // idxPrice are the growth of 1 since the statement's start; a period's
+  // return is the ratio of two of them.
   const dailyPts = useMemo(() => {
     if (!hasDailyData) return null;
-    const sN = nav.startingValue || 0;
-    const depMap: Record<string, number> = {};
-    const divMap: Record<string, number> = {};
-
-    deposits.forEach((d) => {
-      const dt = d.date || parseIBDate(d.dateTime);
-      if (!dt) return;
-      const k = dayKey(+dt);
-      depMap[k] = (depMap[k] || 0) + d.amount * d.fxRate;
-    });
-    (transfers || []).forEach((t) => {
-      if (!t.date) return;
-      const k = dayKey(+t.date);
-      depMap[k] = (depMap[k] || 0) + t.amount * t.fxRate;
-    });
-    dividends.forEach((d) => {
-      const dt = d.date || parseIBDate(d.dateTime);
-      if (!dt) return;
-      const k = dayKey(+dt);
-      divMap[k] = (divMap[k] || 0) + d.amount * d.fxRate;
-    });
-
-    // Time-weighted return, as IBKR shows it: each day's change net of money
-    // moved in or out, chained. idxTotal / idxPrice are the growth of 1 since
-    // the statement's start; a period's return is the ratio of two of them.
-    // Same daily rule as computeTWR (lib/math); the price line also leaves out
-    // the dividends paid that day.
-    const assetKey = assetIn.amount && isFinite(assetIn.ts) ? dayKey(assetIn.ts) : null;
-    let idxTotal = 1, idxPrice = 1;
-    return dailyNav.map((pt, i) => {
-      const k = dayKey(+pt.date);
-      const div = divMap[k] || 0;
-      const dep = (depMap[k] || 0) + (k === assetKey ? assetIn.amount : 0);
-      const prevNav = i === 0 ? sN : dailyNav[i - 1].total;
-      const denom = prevNav + Math.max(0, dep);
-      if (denom > 0 && isFinite(pt.total)) {
-        const r = (pt.total - prevNav - dep) / denom;
-        if (isFinite(r) && r > -0.9 && r < 2) idxTotal *= 1 + r;
-        const rp = (pt.total - div - prevNav - dep) / denom;
-        if (isFinite(rp) && rp > -0.9 && rp < 2) idxPrice *= 1 + rp;
-      }
-      const inv = investedAt(+pt.date);
-      return {
-        ts: +pt.date,
-        dateKey: k,
-        label: fmtDateS(pt.date),
-        nav: pt.total,
-        invested: +inv.toFixed(2),
-        idxTotal,
-        idxPrice,
-      };
-    });
-  }, [dailyNav, nav, deposits, dividends, transfers, investedAt, assetIn, hasDailyData]);
+    const idx = twrIndex(dailyNav, nav.startingValue || 0, flows, divFlows);
+    return dailyNav.map((pt, i) => ({
+      ts: +pt.date,
+      dateKey: dayKey(+pt.date),
+      label: fmtDateS(pt.date),
+      nav: pt.total,
+      invested: +investedAt(+pt.date).toFixed(2),
+      idxTotal: idx.total[i],
+      idxPrice: idx.price[i],
+    }));
+  }, [dailyNav, nav, flows, divFlows, investedAt, hasDailyData]);
 
   // The period's points, each with its return since the period began: the
   // series restarts at 0% whatever the timeframe. The base is the close just
@@ -135,8 +105,10 @@ export default function PortfolioChart({ data }: Props) {
 
   const twr = useMemo(() => {
     if (!hasDailyData) return { twr: null, noDiv: null };
-    return computeTWR(dailyNav, nav.startingValue || 0, deposits, dividends, transfers || []);
-  }, [dailyNav, nav, deposits, dividends, transfers, hasDailyData]);
+    // the same index as the chart's MAX, so the two always agree
+    const lastPt = dailyPts?.[dailyPts.length - 1];
+    return lastPt ? { twr: lastPt.idxTotal - 1, noDiv: lastPt.idxPrice - 1 } : { twr: null, noDiv: null };
+  }, [dailyPts, hasDailyData]);
 
   const last = filtered[filtered.length - 1];
 
