@@ -115,6 +115,9 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
   // Month opened to show its individual payments, from the chart or the table.
   const [openMonth, setOpenMonth] = useState<string | null>(null);
   const toggleMonth = (k: string) => setOpenMonth((cur) => (cur === k ? null : k));
+  // Years of the monthly summary the user opened or closed; by default only the
+  // newest year is open, so the list stays short as the years add up.
+  const [yearOpen, setYearOpen] = useState<Record<string, boolean>>({});
   useEffect(() => { if (openMonth) scrollToId(`div-month-${openMonth}`); }, [openMonth]);
   const onBarClick = (d: { payload?: { key: string } }) => { if (d?.payload?.key) toggleMonth(d.payload.key); };
 
@@ -244,6 +247,23 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
   const inFilter = (k: string) =>
     divFilter === "all" ? true : divFilter.startsWith("y:") ? k.startsWith(divFilter.slice(2)) : divFilter.startsWith("m:") ? k === divFilter.slice(2) : true;
   const filteredChart = chartMonths.filter((m) => inFilter(m.key));
+  // The monthly summary: newest month first, grouped by year.
+  const summaryYears = useMemo(() => {
+    const years = new Map<string, { year: string; rows: typeof filteredChart; gross: number; wh: number; net: number; accrued: number; expected: number }>();
+    [...filteredChart].sort((a, b) => b.key.localeCompare(a.key)).forEach((m) => {
+      const y = m.key.slice(0, 4);
+      const g = years.get(y) ?? { year: y, rows: [], gross: 0, wh: 0, net: 0, accrued: 0, expected: 0 };
+      const paid = byMonth.find((b) => b.key === m.key);
+      g.rows.push(m);
+      g.gross += paid?.gross ?? 0;
+      g.wh += paid?.wh ?? 0;
+      g.net += paid?.net ?? 0;
+      g.accrued += m.accrued;
+      g.expected += m.expected;
+      years.set(y, g);
+    });
+    return [...years.values()];
+  }, [filteredChart, byMonth]);
   const paidByKey = Object.fromEntries(byMonth.map((m) => [m.key, m]));
   const hasAcc = accruals.length > 0;
   // Accrued dividends due in a month, as rows of that month's payment list.
@@ -383,34 +403,62 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                 </tr>
               </thead>
               <tbody>
-                {filteredChart.map(({ key, label, accrued, expected: exp }) => {
-                  const m = paidByKey[key] ?? { key, label, gross: 0, wh: 0, net: 0, netOrigStr: "" };
+                {/* Newest first, grouped by year: a year row with its totals,
+                    then its months when the year is open. */}
+                {summaryYears.map(({ year, rows, gross, wh, net, accrued: yAcc, expected: yExp }) => {
+                  // a month opened from the chart opens its year too
+                  const isOpen = !!openMonth?.startsWith(year) || (yearOpen[year] ?? (year === summaryYears[0].year || divFilter !== "all"));
                   return (
-                  <Fragment key={m.key}>
-                  <tr id={`div-month-${m.key}`} onClick={() => toggleMonth(m.key)} style={{ cursor: "pointer", scrollMarginTop: 120, background: openMonth === m.key ? "#f0fdf4" : undefined }}>
-                    <td style={{ fontWeight: 600 }}>
-                      <span style={{ color: "#9ca3af", marginRight: 4, fontSize: 10 }}>{openMonth === m.key ? "▾" : "▸"}</span>
-                      {m.label}
+                  <Fragment key={year}>
+                  <tr onClick={() => {
+                    setYearOpen((o) => ({ ...o, [year]: !isOpen }));
+                    if (isOpen && openMonth?.startsWith(year)) setOpenMonth(null);
+                  }} style={{ cursor: "pointer", background: "#f3f4f6" }}>
+                    <td style={{ fontWeight: 800 }}>
+                      <span style={{ color: "#6b7280", marginRight: 4, fontSize: 10 }}>{isOpen ? "▾" : "▸"}</span>
+                      {year} <span style={{ fontSize: 11, fontWeight: 500, color: "#9ca3af", marginLeft: 4 }}>{rows.length} months</span>
                     </td>
-                    <td style={{ textAlign: "right", color: "#d97706" }}>{paidByKey[key] ? fmtCcy(m.gross, account.currency) : "—"}</td>
-                    <td style={{ textAlign: "right", color: "#dc2626" }}>{paidByKey[key] ? fmtCcy(m.wh, account.currency) : "—"}</td>
-                    <td style={{ textAlign: "right", color: "#6b7280", fontSize: 12 }}>{m.netOrigStr || "—"}</td>
-                    <td style={{ textAlign: "right", color: "#16a34a", fontWeight: 700 }}>{paidByKey[key] ? fmtCcy(m.net, account.currency) : "—"}</td>
-                    {hasAcc && <td style={{ textAlign: "right", color: accrued ? ACCRUED : "#d1d5db", fontWeight: accrued ? 700 : 400 }}>{accrued ? fmtCcy(accrued, base) : "—"}</td>}
-                    {hasExp && <td style={{ textAlign: "right", color: exp ? "#6b7280" : "#d1d5db", fontWeight: exp ? 700 : 400 }}>{exp ? `~${fmtCcy(exp, base)}` : "—"}</td>}
-                    <td style={{ textAlign: "right", color: "#9ca3af" }}>{filteredGross > 0 && paidByKey[key] ? fmtNum(m.gross / filteredGross * 100, 2) + "%" : "—"}</td>
+                    <td style={{ textAlign: "right", color: "#d97706", fontWeight: 700 }}>{fmtCcy(gross, account.currency)}</td>
+                    <td style={{ textAlign: "right", color: "#dc2626", fontWeight: 700 }}>{fmtCcy(wh, account.currency)}</td>
+                    <td style={{ textAlign: "right", color: "#d1d5db" }}>—</td>
+                    <td style={{ textAlign: "right", color: "#16a34a", fontWeight: 800 }}>{fmtCcy(net, account.currency)}</td>
+                    {hasAcc && <td style={{ textAlign: "right", color: yAcc ? ACCRUED : "#d1d5db", fontWeight: 700 }}>{yAcc ? fmtCcy(yAcc, base) : "—"}</td>}
+                    {hasExp && <td style={{ textAlign: "right", color: yExp ? "#6b7280" : "#d1d5db", fontWeight: 700 }}>{yExp ? `~${fmtCcy(yExp, base)}` : "—"}</td>}
+                    <td style={{ textAlign: "right", color: "#6b7280" }}>{filteredGross > 0 ? fmtNum(gross / filteredGross * 100, 2) + "%" : "—"}</td>
                   </tr>
-                  {openMonth === m.key && (
-                    <tr>
-                      <td colSpan={6 + (hasAcc ? 1 : 0) + (hasExp ? 1 : 0)} style={{ padding: 0 }}>
-                        <PinnedPanel>
-                          <div style={{ padding: "10px 14px", background: "#f9fafb", borderTop: "1px solid #f3f4f6" }}>
-                            <MonthPayments rows={[...receivedInMonth(dividends, withholding, m.key), ...accruedRows(m.key), ...expectedRows(m.key)]} base={account.currency} />
-                          </div>
-                        </PinnedPanel>
+                  {isOpen && (<>
+                  {rows.map(({ key, label, accrued, expected: exp }) => {
+                    const m = paidByKey[key] ?? { key, label, gross: 0, wh: 0, net: 0, netOrigStr: "" };
+                    return (
+                    <Fragment key={m.key}>
+                    <tr id={`div-month-${m.key}`} onClick={() => toggleMonth(m.key)} style={{ cursor: "pointer", scrollMarginTop: 120, background: openMonth === m.key ? "#f0fdf4" : undefined }}>
+                      <td style={{ fontWeight: 600 }}>
+                        <span style={{ color: "#9ca3af", marginRight: 4, fontSize: 10 }}>{openMonth === m.key ? "▾" : "▸"}</span>
+                        {m.label}
                       </td>
+                      <td style={{ textAlign: "right", color: "#d97706" }}>{paidByKey[key] ? fmtCcy(m.gross, account.currency) : "—"}</td>
+                      <td style={{ textAlign: "right", color: "#dc2626" }}>{paidByKey[key] ? fmtCcy(m.wh, account.currency) : "—"}</td>
+                      <td style={{ textAlign: "right", color: "#6b7280", fontSize: 12 }}>{m.netOrigStr || "—"}</td>
+                      <td style={{ textAlign: "right", color: "#16a34a", fontWeight: 700 }}>{paidByKey[key] ? fmtCcy(m.net, account.currency) : "—"}</td>
+                      {hasAcc && <td style={{ textAlign: "right", color: accrued ? ACCRUED : "#d1d5db", fontWeight: accrued ? 700 : 400 }}>{accrued ? fmtCcy(accrued, base) : "—"}</td>}
+                      {hasExp && <td style={{ textAlign: "right", color: exp ? "#6b7280" : "#d1d5db", fontWeight: exp ? 700 : 400 }}>{exp ? `~${fmtCcy(exp, base)}` : "—"}</td>}
+                      <td style={{ textAlign: "right", color: "#9ca3af" }}>{filteredGross > 0 && paidByKey[key] ? fmtNum(m.gross / filteredGross * 100, 2) + "%" : "—"}</td>
                     </tr>
-                  )}
+                    {openMonth === m.key && (
+                      <tr>
+                        <td colSpan={6 + (hasAcc ? 1 : 0) + (hasExp ? 1 : 0)} style={{ padding: 0 }}>
+                          <PinnedPanel>
+                            <div style={{ padding: "10px 14px", background: "#f9fafb", borderTop: "1px solid #f3f4f6" }}>
+                              <MonthPayments rows={[...receivedInMonth(dividends, withholding, m.key), ...accruedRows(m.key), ...expectedRows(m.key)]} base={account.currency} />
+                            </div>
+                          </PinnedPanel>
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
+                    );
+                  })}
+                  </>)}
                   </Fragment>
                   );
                 })}
