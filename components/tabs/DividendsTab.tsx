@@ -4,6 +4,9 @@ import { BarChart, Bar, Cell, Rectangle, XAxis, YAxis, Tooltip, ResponsiveContai
 import Stat from "@/components/Stat";
 import PinnedPanel from "@/components/PinnedPanel";
 import MonthPayments, { receivedInMonth, ACCRUED, type ReceivedRow } from "@/components/MonthPayments";
+import { forecastClock, holdingsOf, fxRates, forecastHoldings } from "@/lib/dividend-forecast";
+import { monthKey } from "@/lib/forecast";
+import { useYahooHistories, loadedHistories } from "@/lib/use-yahoo-histories";
 import { fmtCcy, fmtNum, fmtDate, fmtMY } from "@/lib/formatters";
 import { COLORS } from "@/lib/constants";
 import { parseIBDate } from "@/lib/parser";
@@ -190,17 +193,44 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
     return m;
   }, {});
 
-  // Months on the chart: those with payments and those with accruals due.
+  // Payments still to come this month that aren't declared yet, estimated from
+  // each holding's usual rhythm exactly as the Forecast tab does — so the month
+  // in progress shows everything it should bring, not just what IBKR knows of.
+  const holdings = useMemo(() => holdingsOf(data), [data]);
+  const yahoo = useYahooHistories(holdings);
+  const expected = useMemo(() => {
+    const clock = forecastClock(data);
+    const thisMonth = monthKey(clock.realToday);
+    return forecastHoldings(data, holdings, loadedHistories(yahoo), fxRates(data), clock).flatMap((f) => f.payments
+      .filter((p) => !p.declared && monthKey(p.pay) <= thisMonth)
+      .map((p) => ({
+        key: monthKey(p.pay),
+        row: {
+          pay: p.pay, symbol: p.symbol, perShare: p.perShare, ccy: p.ccy, grossOrig: p.perShare * f.shares,
+          gross: p.gross, wht: p.net - p.gross, net: p.net, expected: true, due: !!p.dueSince,
+        } as ReceivedRow,
+      })));
+  }, [data, holdings, yahoo]);
+  const expectedByMonth = expected.reduce<Record<string, number>>((m, e) => {
+    m[e.key] = (m[e.key] || 0) + e.row.net;
+    return m;
+  }, {});
+  const hasExp = expected.length > 0;
+  const expectedRows = (k: string) => expected.filter((e) => e.key === k).map((e) => e.row).sort((a, b) => a.pay.localeCompare(b.pay));
+
+  // Months on the chart: those with payments, accruals due or payments expected.
   const chartMonths = useMemo(() => {
-    const m = new Map<string, { key: string; label: string; net: number; accrued: number }>();
-    byMonth.forEach((r) => m.set(r.key, { key: r.key, label: r.label, net: r.net, accrued: 0 }));
-    Object.entries(accruedByMonth).forEach(([k, a]) => {
-      const r = m.get(k) ?? { key: k, label: a.label, net: 0, accrued: 0 };
-      r.accrued += a.net;
+    const m = new Map<string, { key: string; label: string; net: number; accrued: number; expected: number }>();
+    const get = (k: string, label: string) => {
+      const r = m.get(k) ?? { key: k, label, net: 0, accrued: 0, expected: 0 };
       m.set(k, r);
-    });
+      return r;
+    };
+    byMonth.forEach((r) => { get(r.key, r.label).net = r.net; });
+    Object.entries(accruedByMonth).forEach(([k, a]) => { get(k, a.label).accrued += a.net; });
+    Object.entries(expectedByMonth).forEach(([k, v]) => { get(k, fmtMY(new Date(`${k}-15T12:00:00Z`)) ?? k).expected += v; });
     return [...m.values()].sort((a, b) => a.key.localeCompare(b.key));
-  }, [byMonth, accruedByMonth]);
+  }, [byMonth, accruedByMonth, expectedByMonth]);
 
   const divFilterOptions = useMemo(() => {
     const years = [...new Set(chartMonths.map((m) => m.key.slice(0, 4)))].sort().reverse();
@@ -279,29 +309,40 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
               </select>
             </div>
             <ResponsiveContainer width="100%" height={160}>
-              <BarChart data={filteredChart.map((m) => ({ key: m.key, label: m.label, Net: +m.net.toFixed(2), Accrued: +m.accrued.toFixed(2) }))} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
+              <BarChart data={filteredChart.map((m) => ({ key: m.key, label: m.label, Net: +m.net.toFixed(2), Accrued: +m.accrued.toFixed(2), Expected: +m.expected.toFixed(2) }))} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
                 <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} width={55} axisLine={false} tickLine={false} tickFormatter={(v) => fmtNum(v, 0)} />
                 <Tooltip
-                  formatter={(v: number, name: string) => [fmtCcy(v, base), name === "Accrued" ? "Accrued, not paid yet" : "Net received"]}
+                  formatter={(v: number, name: string) => [fmtCcy(v, base), name === "Accrued" ? "Accrued, not paid yet" : name === "Expected" ? "Expected, not declared yet" : "Net received"]}
                   // a month with nothing in one of the two series keeps its tooltip to the other
                   itemSorter={() => 0}
                   contentStyle={{ borderRadius: 8, fontSize: 12, border: "1px solid #e5e7eb" }} />
                 <Bar dataKey="Net" stackId="m" fill="#16a34a" cursor="pointer" onClick={onBarClick}
-                  // round the top only when no accrual sits on it
+                  // round the top only when nothing sits on it
                   shape={(props: unknown) => {
-                    const p = props as { payload?: { Accrued?: number } };
-                    return <Rectangle {...(props as object)} radius={p.payload?.Accrued ? 0 : [4, 4, 0, 0]} />;
+                    const p = props as { payload?: { Accrued?: number; Expected?: number } };
+                    return <Rectangle {...(props as object)} radius={p.payload?.Accrued || p.payload?.Expected ? 0 : [4, 4, 0, 0]} />;
                   }}>
                   {filteredChart.map((m) => (
                     <Cell key={m.key} fill={openMonth && openMonth !== m.key ? "#86d4a3" : "#16a34a"} />
                   ))}
                 </Bar>
                 {accruals.length > 0 && (
-                  <Bar dataKey="Accrued" stackId="m" fill={ACCRUED} radius={[4, 4, 0, 0]} cursor="pointer" onClick={onBarClick}>
+                  <Bar dataKey="Accrued" stackId="m" fill={ACCRUED} cursor="pointer" onClick={onBarClick}
+                    shape={(props: unknown) => {
+                      const p = props as { payload?: { Expected?: number } };
+                      return <Rectangle {...(props as object)} radius={p.payload?.Expected ? 0 : [4, 4, 0, 0]} />;
+                    }}>
                     {filteredChart.map((m) => (
                       <Cell key={m.key} fill={openMonth && openMonth !== m.key ? "#fdc89a" : ACCRUED} />
+                    ))}
+                  </Bar>
+                )}
+                {hasExp && (
+                  <Bar dataKey="Expected" stackId="m" fill="#d1d5db" radius={[4, 4, 0, 0]} cursor="pointer" onClick={onBarClick}>
+                    {filteredChart.map((m) => (
+                      <Cell key={m.key} fill={openMonth && openMonth !== m.key ? "#eceef1" : "#d1d5db"} />
                     ))}
                   </Bar>
                 )}
@@ -309,10 +350,11 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
             </ResponsiveContainer>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px", fontSize: 10.5, color: "#9ca3af", marginTop: 2 }}>
               <span>Tap a bar or a month below to see its payments</span>
-              {accruals.length > 0 && (
-                <span style={{ display: "inline-flex", gap: 10 }}>
+              {(accruals.length > 0 || hasExp) && (
+                <span style={{ display: "inline-flex", gap: 10, flexWrap: "wrap" }}>
                   <span><span style={{ color: "#16a34a" }}>■</span> received</span>
-                  <span><span style={{ color: ACCRUED }}>■</span> accrued, by pay date</span>
+                  {accruals.length > 0 && <span><span style={{ color: ACCRUED }}>■</span> accrued, by pay date</span>}
+                  {hasExp && <span><span style={{ color: "#d1d5db" }}>■</span> expected this month, not declared yet</span>}
                 </span>
               )}
             </div>
@@ -336,11 +378,12 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                   <th style={{ textAlign: "right" }}>Net (orig.)</th>
                   <th style={{ textAlign: "right" }}>Net ({account.currency})</th>
                   {hasAcc && <th style={{ textAlign: "right" }}>Accrued</th>}
+                  {hasExp && <th style={{ textAlign: "right" }}>Expected</th>}
                   <th style={{ textAlign: "right" }}>% total</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredChart.map(({ key, label, accrued }) => {
+                {filteredChart.map(({ key, label, accrued, expected: exp }) => {
                   const m = paidByKey[key] ?? { key, label, gross: 0, wh: 0, net: 0, netOrigStr: "" };
                   return (
                   <Fragment key={m.key}>
@@ -354,14 +397,15 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                     <td style={{ textAlign: "right", color: "#6b7280", fontSize: 12 }}>{m.netOrigStr || "—"}</td>
                     <td style={{ textAlign: "right", color: "#16a34a", fontWeight: 700 }}>{paidByKey[key] ? fmtCcy(m.net, account.currency) : "—"}</td>
                     {hasAcc && <td style={{ textAlign: "right", color: accrued ? ACCRUED : "#d1d5db", fontWeight: accrued ? 700 : 400 }}>{accrued ? fmtCcy(accrued, base) : "—"}</td>}
+                    {hasExp && <td style={{ textAlign: "right", color: exp ? "#6b7280" : "#d1d5db", fontWeight: exp ? 700 : 400 }}>{exp ? `~${fmtCcy(exp, base)}` : "—"}</td>}
                     <td style={{ textAlign: "right", color: "#9ca3af" }}>{filteredGross > 0 && paidByKey[key] ? fmtNum(m.gross / filteredGross * 100, 2) + "%" : "—"}</td>
                   </tr>
                   {openMonth === m.key && (
                     <tr>
-                      <td colSpan={hasAcc ? 7 : 6} style={{ padding: 0 }}>
+                      <td colSpan={6 + (hasAcc ? 1 : 0) + (hasExp ? 1 : 0)} style={{ padding: 0 }}>
                         <PinnedPanel>
                           <div style={{ padding: "10px 14px", background: "#f9fafb", borderTop: "1px solid #f3f4f6" }}>
-                            <MonthPayments rows={[...receivedInMonth(dividends, withholding, m.key), ...accruedRows(m.key)]} base={account.currency} />
+                            <MonthPayments rows={[...receivedInMonth(dividends, withholding, m.key), ...accruedRows(m.key), ...expectedRows(m.key)]} base={account.currency} />
                           </div>
                         </PinnedPanel>
                       </td>
@@ -379,6 +423,7 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
                   <td style={{ textAlign: "right", color: "#6b7280" }}>{filteredNetOrigStr || "—"}</td>
                   <td style={{ textAlign: "right", color: "#16a34a" }}>{fmtCcy(filteredNet, account.currency)}</td>
                   {hasAcc && <td style={{ textAlign: "right", color: ACCRUED }}>{fmtCcy(filteredChart.reduce((s, m) => s + m.accrued, 0), base)}</td>}
+                  {hasExp && <td style={{ textAlign: "right", color: "#6b7280" }}>~{fmtCcy(filteredChart.reduce((s, m) => s + m.expected, 0), base)}</td>}
                   <td style={{ textAlign: "right", color: "#9ca3af" }}>100,00%</td>
                 </tr>
               </tfoot>

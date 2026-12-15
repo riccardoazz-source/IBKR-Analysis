@@ -10,6 +10,7 @@ import {
   forecastClock, holdingsOf, fxRates, forecastHoldings, ymd,
   type YahooHistory, type Payment, type HoldingForecast,
 } from "@/lib/dividend-forecast";
+import { useYahooHistories, loadedHistories, type Fetch } from "@/lib/use-yahoo-histories";
 import type { ParsedData } from "@/lib/types";
 
 // Dividend forecast: what the current holdings should pay over the coming
@@ -21,7 +22,6 @@ import type { ParsedData } from "@/lib/types";
 // accruals when the query includes them, else from Yahoo when its amounts agree
 // with IBKR's; announcement dates exist only for US listings (Nasdaq).
 
-type Fetch<T> = { state: "loading" } | { state: "ok"; data: T } | { state: "fail" };
 type CalendarRow = { declared: string | null; ex: string | null; record: string | null; pay: string | null; amount: number | null };
 type Calendar = { ticker: string | null; rows: CalendarRow[] };
 
@@ -45,13 +45,6 @@ function statusPill(p: { declared: boolean; dueSince: string | null }) {
   return <span className="pill pill-a" style={{ fontSize: 10 }}>estimated</span>;
 }
 
-async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
-  const queue = [...items];
-  await Promise.all(Array.from({ length: Math.min(n, queue.length) }, async () => {
-    while (queue.length) await fn(queue.shift()!);
-  }));
-}
-
 export default function ForecastTab({ data }: { data: ParsedData }) {
   const { dividends, withholding, account } = data;
   const base = account.currency;
@@ -59,7 +52,6 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
   const { realToday, thisYear, reportDay, today } = clock;
   const [year, setYear] = useState(thisYear + 1);
   const [mode, setMode] = useState<"gross" | "net">("net");
-  const [yahoo, setYahoo] = useState<Record<string, Fetch<YahooHistory>>>({});
   const [calendars, setCalendars] = useState<Record<string, Fetch<Calendar>>>({});
   const [open, setOpen] = useState<string | null>(null);
   // Month opened under the chart: what was received in it and what is expected.
@@ -69,20 +61,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
   const holdings = useMemo(() => holdingsOf(data), [data]);
   const fx = useMemo(() => fxRates(data), [data]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setYahoo(Object.fromEntries(holdings.map((h) => [h.symbol, { state: "loading" }])));
-    pool(holdings, 4, async (h) => {
-      let f: Fetch<YahooHistory> = { state: "fail" };
-      try {
-        const q = new URLSearchParams({ symbol: h.symbol, isin: h.isin, currency: h.currency });
-        const r = await fetch(`/api/dividend-history?${q}`);
-        if (r.ok) f = { state: "ok", data: (await r.json()) as YahooHistory };
-      } catch { /* network */ }
-      if (!cancelled) setYahoo((prev) => ({ ...prev, [h.symbol]: f }));
-    });
-    return () => { cancelled = true; };
-  }, [holdings]);
+  const yahoo = useYahooHistories(holdings);
 
   // Announcement dates: fetched when a US-listed holding is opened.
   useEffect(() => {
@@ -96,8 +75,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
   }, [open, holdings, calendars]);
 
   const forecasts: HoldingForecast[] = useMemo(() => {
-    const yh = Object.fromEntries(Object.entries(yahoo).map(([k, f]) => [k, f.state === "ok" ? f.data : null]));
-    return forecastHoldings(data, holdings, yh, fx, { today, realToday, reportDay, thisYear });
+    return forecastHoldings(data, holdings, loadedHistories(yahoo), fx, { today, realToday, reportDay, thisYear });
   }, [data, holdings, yahoo, fx, today, realToday, thisYear, reportDay]);
 
   const allPayments = useMemo(() => forecasts.flatMap((f) => f.payments).sort((a, b) => a.pay.localeCompare(b.pay)), [forecasts]);
