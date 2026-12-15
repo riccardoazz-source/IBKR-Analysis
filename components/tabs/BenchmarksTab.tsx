@@ -3,6 +3,7 @@ import { useState, useMemo } from "react";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from "recharts";
 import Stat from "@/components/Stat";
 import { fmtCcy, fmtPct, fmtDateS, dayKey } from "@/lib/formatters";
+import { twrIndex, cashFlows } from "@/lib/math";
 import { parseIBDate } from "@/lib/parser";
 import type { ParsedData, Benchmarks } from "@/lib/types";
 
@@ -86,43 +87,16 @@ export default function BenchmarksTab({ data, benchmarks, setBenchmarks }: Props
     });
   }, [dailyNav, nav, deposits, dividends, transfers]);
 
-  // TWR daily series for portfolio (chain-linked sub-period returns)
+  // TWR daily series for portfolio (chain-linked sub-period returns), with
+  // deposits on the day the NAV took them in (lib/math twrIndex, as Overview).
   const twrPortfolioSeries = useMemo(() => {
     if (!dailyNav || dailyNav.length < 2) return [];
-    const depMap: Record<string, number> = {};
-    const divMap: Record<string, number> = {};
-    deposits.forEach(d => {
-      const dt = d.date || parseIBDate(d.dateTime);
-      if (!dt) return;
-      const k = dayKey(+dt);
-      depMap[k] = (depMap[k] || 0) + d.amount * d.fxRate;
-    });
-    (transfers || []).forEach(t => {
-      if (!t.date) return;
-      const k = dayKey(+t.date);
-      depMap[k] = (depMap[k] || 0) + t.amount * t.fxRate;
-    });
-    dividends.forEach(d => {
-      const dt = d.date || parseIBDate(d.dateTime);
-      if (!dt) return;
-      const k = dayKey(+dt);
-      divMap[k] = (divMap[k] || 0) + d.amount * d.fxRate;
-    });
-    const startNAV = nav.startingValue || 0;
-    let cumTWR = 1, cumNoDiv = 1;
+    const withDate = (d: (typeof deposits)[number]) => ({ ...d, date: d.date || parseIBDate(d.dateTime) });
+    const divs = dividends.map(withDate).filter((d) => d.date).map((d) => ({ ts: +d.date!, amount: d.amount * d.fxRate }));
+    const idx = twrIndex(dailyNav, nav.startingValue || 0, cashFlows(deposits.map(withDate), transfers || []), divs);
     return dailyNav.map((pt, i) => {
       const k = dayKey(+pt.date);
-      const prevNav = i === 0 ? startNAV : dailyNav[i - 1].total;
-      const dep = depMap[k] || 0;
-      const div = divMap[k] || 0;
-      const denom = prevNav + Math.max(0, dep);
-      if (denom > 0 && isFinite(pt.total)) {
-        const r = (pt.total - prevNav - dep) / denom;
-        if (isFinite(r) && r > -0.9 && r < 2) cumTWR *= 1 + r;
-        const rnd = (pt.total - div - prevNav - dep) / denom;
-        if (isFinite(rnd) && rnd > -0.9 && rnd < 2) cumNoDiv *= 1 + rnd;
-      }
-      return { date: k, label: fmtDateS(pt.date) ?? k, cum: +((cumTWR - 1) * 100).toFixed(2), cumNoDiv: +((cumNoDiv - 1) * 100).toFixed(2) };
+      return { date: k, label: fmtDateS(pt.date) ?? k, cum: +((idx.total[i] - 1) * 100).toFixed(2), cumNoDiv: +((idx.price[i] - 1) * 100).toFixed(2) };
     });
   }, [dailyNav, nav, deposits, dividends, transfers]);
 

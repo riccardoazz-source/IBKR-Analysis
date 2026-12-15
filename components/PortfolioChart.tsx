@@ -16,6 +16,8 @@ interface Props {
 export default function PortfolioChart({ data }: Props) {
   const [period, setPeriod] = useState("MAX");
   const [view, setView] = useState<"value" | "perf">("perf");
+  // Simple: gain ÷ capital (what the NAV reconciliation shows). TWR: time-weighted, as IBKR.
+  const [retType, setRetType] = useState<"simple" | "twr">("simple");
 
   const { nav, deposits, dividends, account, dailyNav, transfers } = data;
   const hasDailyData = dailyNav && dailyNav.length >= 2;
@@ -91,7 +93,16 @@ export default function PortfolioChart({ data }: Props) {
     // the gain since the period began over the capital — the NAV at its start
     // plus the money put in (or taken out) since. Over MAX this is exactly
     // Profit / Loss ÷ Capital base.
-    const rebase = (pts: typeof dailyPts, base: { nav: number; cumFlow: number; cumDiv: number }) => pts.map((p) => {
+    // TWR instead: the ratio of the time-weighted indices.
+    type Base = { nav: number; cumFlow: number; cumDiv: number; idxTotal: number; idxPrice: number };
+    const rebase = (pts: typeof dailyPts, base: Base) => pts.map((p) => {
+      if (retType === "twr") {
+        return {
+          ...p,
+          simpleTotal: +((p.idxTotal / base.idxTotal - 1) * 100).toFixed(2),
+          simplePrice: +((p.idxPrice / base.idxPrice - 1) * 100).toFixed(2),
+        };
+      }
       const flowsSince = p.cumFlow - base.cumFlow;
       const capital = base.nav + flowsSince;
       const gain = p.nav - base.nav - flowsSince;
@@ -102,7 +113,7 @@ export default function PortfolioChart({ data }: Props) {
         simplePrice: ok ? +(((gain - (p.cumDiv - base.cumDiv)) / capital) * 100).toFixed(2) : 0,
       };
     });
-    const START = { nav: nav.startingValue || 0, cumFlow: 0, cumDiv: 0 };
+    const START: Base = { nav: nav.startingValue || 0, cumFlow: 0, cumDiv: 0, idxTotal: 1, idxPrice: 1 };
     if (period === "MAX") return rebase(dailyPts, START);
     const now = Date.now();
     const cuts: Record<string, number> = {
@@ -118,14 +129,19 @@ export default function PortfolioChart({ data }: Props) {
     // start the line at 0% on the close before the period
     const start = Math.max(0, from - 1);
     return rebase(dailyPts.slice(start), from > 0 ? dailyPts[from - 1] : START);
-  }, [dailyPts, period, nav]);
+  }, [dailyPts, period, nav, retType]);
 
+  // The other measure over the whole statement, for the footer: TWR under
+  // Simple, Simple under TWR — the same numbers as the chart's MAX in that mode.
   const twr = useMemo(() => {
-    if (!hasDailyData) return { twr: null, noDiv: null };
-    // the same index as the chart's MAX, so the two always agree
     const lastPt = dailyPts?.[dailyPts.length - 1];
-    return lastPt ? { twr: lastPt.idxTotal - 1, noDiv: lastPt.idxPrice - 1 } : { twr: null, noDiv: null };
-  }, [dailyPts, hasDailyData]);
+    if (!hasDailyData || !lastPt) return { twr: null, noDiv: null };
+    if (retType === "simple") return { twr: lastPt.idxTotal - 1, noDiv: lastPt.idxPrice - 1 };
+    const capital = (nav.startingValue || 0) + lastPt.cumFlow;
+    if (!(capital > 0)) return { twr: null, noDiv: null };
+    const gain = lastPt.nav - capital;
+    return { twr: gain / capital, noDiv: (gain - lastPt.cumDiv) / capital };
+  }, [dailyPts, hasDailyData, retType, nav]);
 
   const last = filtered[filtered.length - 1];
 
@@ -222,13 +238,19 @@ export default function PortfolioChart({ data }: Props) {
         ) : (
           <>
             <div style={{ marginBottom: 6 }}>
+              <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
+                <button className={`btn-s${retType === "simple" ? " act" : ""}`} onClick={() => setRetType("simple")}
+                  title="Gain ÷ capital (NAV at the start + money put in since), as the NAV reconciliation">Simple</button>
+                <button className={`btn-s${retType === "twr" ? " act" : ""}`} onClick={() => setRetType("twr")}
+                  title="Time-weighted return (chain-linked daily returns), as IBKR shows it">TWR</button>
+              </div>
               <div style={{ fontSize: 26, fontWeight: 700, color: (last?.simpleTotal || 0) >= 0 ? "#16a34a" : "#dc2626" }}>
                 {fmtPct((last?.simpleTotal || 0) / 100)}
               </div>
               <div style={{ display: "flex", gap: 16, marginTop: 4, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: "#16a34a" }}>— Total (incl. div.)</span>
                 <span style={{ fontSize: 12, fontWeight: 700, color: "#f59e0b" }}>— Price (excl. div.)</span>
-                <span style={{ fontSize: 11, color: "#9ca3af" }}>gain ÷ capital · {period === "MAX" ? "since start" : `from 0 at the start of ${period}`}</span>
+                <span style={{ fontSize: 11, color: "#9ca3af" }}>{retType === "twr" ? "time-weighted" : "gain ÷ capital"} · {period === "MAX" ? "since start" : `from 0 at the start of ${period}`}</span>
               </div>
             </div>
             <ResponsiveContainer width="100%" height={200}>
@@ -279,7 +301,7 @@ export default function PortfolioChart({ data }: Props) {
               </ComposedChart>
             </ResponsiveContainer>
             <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6, padding: "5px 0", borderTop: "1px solid #f3f4f6", flexWrap: "wrap" }}>
-              <span style={{ fontSize: 11, color: "#9ca3af", marginRight: 4 }}>Time-weighted (TWR, full period):</span>
+              <span style={{ fontSize: 11, color: "#9ca3af", marginRight: 4 }}>{retType === "simple" ? "Time-weighted (TWR)" : "Simple (gain ÷ capital)"}, full period:</span>
               <span style={{ fontSize: 11, fontWeight: 600, color: twr.twr != null ? (twr.twr >= 0 ? "#16a34a" : "#dc2626") : "#9ca3af" }}>
                 {fmtPct(twr.twr)} incl. div.
               </span>
