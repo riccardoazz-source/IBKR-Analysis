@@ -12,16 +12,17 @@ import TransactionsTab from "@/components/tabs/TransactionsTab";
 import BenchmarksTab from "@/components/tabs/BenchmarksTab";
 import DividendsTab from "@/components/tabs/DividendsTab";
 import ForecastTab from "@/components/tabs/ForecastTab";
+import CalendarTab from "@/components/tabs/CalendarTab";
 import LeverageCard from "@/components/LeverageCard";
 import MarginSimulator from "@/components/MarginSimulator";
 import StackTables from "@/components/StackTables";
 import type { ParsedData, Benchmarks, StoredPortfolio } from "@/lib/types";
 
-const TABS = ["overview", "irr", "cash", "transactions", "benchmarks", "dividends", "forecast", "margin"] as const;
+const TABS = ["overview", "irr", "cash", "transactions", "benchmarks", "dividends", "forecast", "calendar", "margin"] as const;
 type Tab = typeof TABS[number];
 const TAB_LABELS: Record<Tab, string> = {
   overview: "Overview", irr: "Returns & IRR",
-  cash: "Cash", transactions: "Transactions", benchmarks: "Benchmarks", dividends: "Dividends", forecast: "Forecast dividends", margin: "Margin debt analysis",
+  cash: "Cash", transactions: "Transactions", benchmarks: "Benchmarks", dividends: "Dividends", forecast: "Forecast dividends", calendar: "Dividend calendar", margin: "Margin debt analysis",
 };
 
 /* ─── helpers ─── */
@@ -623,6 +624,7 @@ export default function IBKRApp() {
         {tab === "benchmarks"    && <BenchmarksTab data={data} benchmarks={benchmarks} setBenchmarks={setBenchmarks} />}
         {tab === "dividends"     && <DividendsTab data={data} />}
         {tab === "forecast"      && <ForecastTab data={data} />}
+        {tab === "calendar"      && <CalendarTab data={data} />}
         {tab === "margin"        && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <MarginSimulator data={data} />

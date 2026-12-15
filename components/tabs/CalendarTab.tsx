@@ -1,0 +1,417 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
+import { fmtCcy, fmtNum } from "@/lib/formatters";
+import { receivedInMonth } from "@/components/MonthPayments";
+import { addDays, daysBetween, monthKey, periodDays } from "@/lib/forecast";
+import {
+  forecastClock, holdingsOf, fxRates, forecastHoldings, ymd,
+  type HoldingForecast, type Holding,
+} from "@/lib/dividend-forecast";
+import { useYahooHistories, loadedHistories } from "@/lib/use-yahoo-histories";
+import type { ParsedData } from "@/lib/types";
+
+// Dividend calendar: a month grid with each dividend's three dates — when it
+// was announced, its ex-date and its pay date — and, on tap, one dividend's
+// card (amount, per share × shares, the three dates as a timeline).
+//
+// Pay dates: received from the IBKR statement; upcoming from the shared
+// forecast (lib/dividend-forecast), declared when IBKR has accrued them.
+// Announcement dates: Nasdaq, US listings only (/api/dividend-calendar). A US
+// dividend Nasdaq already lists but IBKR hasn't accrued yet (announced, ex-date
+// still ahead) replaces the matching estimate with the announced dates and amount.
+
+type Status = "received" | "declared" | "announced" | "due" | "estimated";
+type Kind = "ann" | "ex" | "pay";
+
+interface Div {
+  id: string;
+  symbol: string;
+  name: string;
+  status: Status;
+  pay: string;
+  ex: string | null;
+  exEstimated: boolean;
+  /** known announcement date (Nasdaq) */
+  ann: string | null;
+  perShare: number | null;
+  ccy: string;
+  shares: number | null;
+  gross: number;
+  net: number;
+}
+interface Ev { kind: Kind; date: string; div: Div }
+
+type CalRow = { declared: string | null; ex: string | null; pay: string | null; amount: number | null };
+
+const STATUS_COLOR: Record<Status, string> = {
+  received: "#f59e0b", declared: "#10b981", announced: "#10b981", due: "#ef4444", estimated: "#60a5fa",
+};
+const KIND_COLOR: Record<Kind, string> = { ann: "#64748b", ex: "#8b5cf6", pay: "#f59e0b" };
+const KIND_LABEL: Record<Kind, string> = { ann: "Announced", ex: "Ex-date", pay: "Payment" };
+const STATUS_LABEL: Record<Status, string> = {
+  received: "Received", declared: "Declared", announced: "Announced", due: "Due", estimated: "Estimated",
+};
+const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
+
+const pretty = (s: string) =>
+  s.split(/\s+/).map((w) => (w.length <= 3 || /\d/.test(w) ? w : w[0] + w.slice(1).toLowerCase())).join(" ");
+const fmtLong = (s: string) =>
+  new Date(`${s}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const fmtShortDay = (s: string) =>
+  new Date(`${s}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const monthLabel = (k: string) =>
+  new Date(`${k}-15T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+const shiftMonth = (k: string, n: number) => {
+  const d = new Date(`${k}-15T12:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return d.toISOString().slice(0, 7);
+};
+const relDays = (date: string, today: string) => {
+  const n = daysBetween(today, date);
+  return n === 0 ? "today" : n === 1 ? "tomorrow" : n === -1 ? "yesterday" : n > 0 ? `in ${n} days` : `${-n} days ago`;
+};
+
+// The pay or ex-date of a Nasdaq row that describes the same dividend.
+const sameDividend = (r: CalRow, pay: string, ex: string | null, tol: number) =>
+  (r.pay != null && Math.abs(daysBetween(r.pay, pay)) <= tol) || (ex != null && r.ex != null && Math.abs(daysBetween(r.ex, ex)) <= tol);
+
+export default function CalendarTab({ data }: { data: ParsedData }) {
+  const { dividends, withholding, account } = data;
+  const base = account.currency;
+  const clock = forecastClock(data);
+  const { realToday, today, reportDay, thisYear } = clock;
+  const [month, setMonth] = useState(realToday.slice(0, 7));
+  const [mode, setMode] = useState<"net" | "gross">("net");
+  const [show, setShow] = useState<Record<Kind, boolean>>({ ann: true, ex: true, pay: true });
+  const [sel, setSel] = useState<Div | null>(null);
+  const [cal, setCal] = useState<Record<string, CalRow[]>>({});
+
+  const holdings = useMemo(() => holdingsOf(data), [data]);
+  const fx = useMemo(() => fxRates(data), [data]);
+  const yahoo = useYahooHistories(holdings);
+  const forecasts: HoldingForecast[] = useMemo(
+    () => forecastHoldings(data, holdings, loadedHistories(yahoo), fx, { today, realToday, reportDay, thisYear }),
+    [data, holdings, yahoo, fx, today, realToday, reportDay, thisYear],
+  );
+
+  // Announcement dates for the US holdings, four at a time (cached server-side).
+  useEffect(() => {
+    const us = holdings.filter((h) => h.isin.toUpperCase().startsWith("US"));
+    let alive = true;
+    const queue = [...us];
+    const run = async () => {
+      while (queue.length && alive) {
+        const h = queue.shift()!;
+        try {
+          const r = await fetch(`/api/dividend-calendar?${new URLSearchParams({ isin: h.isin, symbol: h.symbol })}`);
+          const j = r.ok ? ((await r.json()) as { rows?: CalRow[] }) : null;
+          if (alive && j?.rows?.length) setCal((p) => ({ ...p, [h.symbol]: j.rows! }));
+        } catch { /* best effort */ }
+      }
+    };
+    Array.from({ length: Math.min(4, queue.length) }, run);
+    return () => { alive = false; };
+  }, [holdings]);
+
+  const divs: Div[] = useMemo(() => {
+    const bySym = new Map<string, HoldingForecast>(forecasts.map((f) => [f.symbol, f]));
+    const holdingOf = new Map<string, Holding>(holdings.map((h) => [h.symbol, h]));
+    const nameOf = (sym: string) => pretty(holdingOf.get(sym)?.description || sym);
+    const out: Div[] = [];
+
+    // Received: what the statement shows, with its withholding.
+    const months = new Set(dividends.filter((d) => d.date).map((d) => monthKey(ymd(d.date))));
+    months.forEach((mk) => {
+      receivedInMonth(dividends, withholding, mk).forEach((r) => {
+        const past = bySym.get(r.symbol)?.past.find((p) => p.pay === r.pay);
+        const ex = past?.ex ?? null;
+        const ann = cal[r.symbol]?.find((c) => sameDividend(c, r.pay, ex, 3))?.declared ?? null;
+        out.push({
+          id: `r|${r.symbol}|${r.pay}`, symbol: r.symbol, name: nameOf(r.symbol), status: "received",
+          pay: r.pay, ex, exEstimated: false, ann, perShare: r.perShare, ccy: r.ccy,
+          shares: r.perShare ? Math.round((r.grossOrig / r.perShare) * 1000) / 1000 : null,
+          gross: r.gross, net: r.net,
+        });
+      });
+    });
+
+    // Upcoming: the forecast, sharpened by what Nasdaq already lists.
+    forecasts.forEach((f) => {
+      const rows = (cal[f.symbol] ?? []).filter((c) => c.pay && c.pay > reportDay);
+      const tol = f.projection.frequency ? Math.max(5, periodDays(f.projection.frequency) / 2 - 1) : 15;
+      const used = new Set<CalRow>();
+      f.payments.forEach((p, i) => {
+        const status: Status = p.declared ? "declared" : p.dueSince ? "due" : "estimated";
+        const match = rows.find((c) => !used.has(c) && sameDividend(c, p.dueSince ?? p.pay, p.ex, p.declared ? 3 : tol));
+        if (match) used.add(match);
+        const d: Div = {
+          id: `f|${f.symbol}|${p.pay}|${i}`, symbol: f.symbol, name: nameOf(f.symbol), status,
+          pay: p.pay, ex: p.ex, exEstimated: p.exEstimated, ann: match?.declared ?? null,
+          perShare: p.perShare, ccy: p.ccy, shares: f.shares, gross: p.gross, net: p.net,
+        };
+        // Announced on Nasdaq, not accrued by IBKR yet: its dates and amount are known.
+        if (match && !p.declared && match.pay) {
+          const rate = p.perShare > 0 ? p.gross / (f.shares * p.perShare) : fx[p.ccy] ?? 0;
+          const perShare = match.amount ?? p.perShare;
+          const gross = f.shares * perShare * rate;
+          Object.assign(d, {
+            status: "announced", pay: match.pay, ex: match.ex ?? d.ex, exEstimated: !match.ex && d.exEstimated,
+            perShare, gross, net: gross * (1 - f.whtRate),
+          });
+        }
+        out.push(d);
+      });
+    });
+    return out;
+  }, [forecasts, holdings, dividends, withholding, cal, reportDay, fx]);
+
+  const events: Ev[] = useMemo(() => {
+    const ev: Ev[] = [];
+    divs.forEach((d) => {
+      ev.push({ kind: "pay", date: d.pay, div: d });
+      if (d.ex) ev.push({ kind: "ex", date: d.ex, div: d });
+      if (d.ann) ev.push({ kind: "ann", date: d.ann, div: d });
+    });
+    return ev;
+  }, [divs]);
+
+  // The grid: whole weeks, Monday first, covering the month.
+  const first = `${month}-01`;
+  const firstDow = (new Date(`${first}T12:00:00Z`).getUTCDay() + 6) % 7;
+  const gridStart = addDays(first, -firstDow);
+  const lastDay = addDays(`${shiftMonth(month, 1)}-01`, -1);
+  const weeks = Math.ceil((daysBetween(gridStart, lastDay) + 1) / 7);
+  const days = Array.from({ length: weeks * 7 }, (_, i) => addDays(gridStart, i));
+  const gridEnd = days[days.length - 1];
+
+  const order: Record<Kind, number> = { pay: 0, ex: 1, ann: 2 };
+  const byDay = useMemo(() => {
+    const m: Record<string, Ev[]> = {};
+    events.forEach((e) => {
+      if (!show[e.kind] || e.date < gridStart || e.date > gridEnd) return;
+      (m[e.date] ??= []).push(e);
+    });
+    Object.values(m).forEach((l) => l.sort((a, b) => order[a.kind] - order[b.kind] || b.div.gross - a.div.gross));
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [events, show, gridStart, gridEnd]);
+
+  const amt = (d: Div) => (mode === "gross" ? d.gross : d.net);
+  const monthPays = divs.filter((d) => d.pay.startsWith(month));
+  const monthTotal = monthPays.reduce((s, d) => s + amt(d), 0);
+  const monthReceived = monthPays.filter((d) => d.status === "received").reduce((s, d) => s + amt(d), 0);
+  const agenda = days.filter((d) => d.startsWith(month) && byDay[d]?.length);
+  const usCount = holdings.filter((h) => h.isin.toUpperCase().startsWith("US")).length;
+
+  const chip = (e: Ev, compact: boolean) => {
+    const col = e.kind === "pay" ? STATUS_COLOR[e.div.status] : KIND_COLOR[e.kind];
+    const est = (e.kind === "pay" && (e.div.status === "estimated" || e.div.status === "due")) || (e.kind === "ex" && e.div.exEstimated);
+    return (
+      <button key={e.kind + e.div.id} onClick={() => setSel(e.div)} title={`${KIND_LABEL[e.kind]} · ${e.div.symbol}`}
+        style={{
+          display: "block", width: "100%", textAlign: "left", border: `1px ${est ? "dashed" : "solid"} ${col}`,
+          background: est ? "transparent" : col, color: est ? col : "#fff", borderRadius: 4,
+          fontSize: compact ? 9.5 : 11, fontWeight: 600, lineHeight: compact ? "15px" : "18px", padding: "0 3px",
+          marginTop: 2, overflow: "hidden", textOverflow: "clip", whiteSpace: "nowrap", cursor: "pointer",
+        }}>
+        {e.kind === "ex" ? "x " : e.kind === "ann" ? "a " : ""}{e.div.symbol}
+      </button>
+    );
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div className="card" style={{ padding: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <button className="btn-s" onClick={() => setMonth((m) => shiftMonth(m, -1))} aria-label="Previous month">‹</button>
+            <div style={{ fontSize: 17, fontWeight: 700, minWidth: 150, textAlign: "center" }}>{monthLabel(month)}</div>
+            <button className="btn-s" onClick={() => setMonth((m) => shiftMonth(m, 1))} aria-label="Next month">›</button>
+            {month !== realToday.slice(0, 7) && (
+              <button className="btn-s" onClick={() => setMonth(realToday.slice(0, 7))}>Today</button>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 4 }}>
+            <button className={`btn-s${mode === "net" ? " act" : ""}`} onClick={() => setMode("net")}>Net</button>
+            <button className={`btn-s${mode === "gross" ? " act" : ""}`} onClick={() => setMode("gross")}>Gross</button>
+          </div>
+        </div>
+
+        <div style={{ fontSize: 12, color: "#6b7280", marginBottom: 8 }}>
+          <strong style={{ color: "#d97706", fontSize: 14 }}>{fmtCcy(monthTotal, base)}</strong> {mode} paid in {monthLabel(month).split(" ")[0]}
+          {monthReceived > 0 && monthReceived < monthTotal - 0.005 && <> · {fmtCcy(monthReceived, base)} received + {fmtCcy(monthTotal - monthReceived, base)} to come</>}
+        </div>
+
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+          {(["pay", "ex", "ann"] as Kind[]).map((k) => (
+            <button key={k} className={`btn-s${show[k] ? " act" : ""}`} style={{ fontSize: 11, padding: "3px 8px" }}
+              onClick={() => setShow((s) => ({ ...s, [k]: !s[k] }))}>
+              <span style={{ color: k === "pay" ? STATUS_COLOR.received : KIND_COLOR[k] }}>●</span> {k === "pay" ? "Payments" : k === "ex" ? "Ex-dates" : "Announcements"}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", borderTop: "1px solid #e5e7eb", borderLeft: "1px solid #e5e7eb" }}>
+          {WEEKDAYS.map((w, i) => (
+            <div key={i} style={{ textAlign: "center", fontSize: 11, fontWeight: 600, color: "#6b7280", padding: "4px 0", borderRight: "1px solid #e5e7eb", borderBottom: "1px solid #e5e7eb", background: "#f9fafb" }}>{w}</div>
+          ))}
+          {days.map((d) => {
+            const inMonth = d.startsWith(month);
+            const evs = byDay[d] ?? [];
+            const isToday = d === realToday;
+            return (
+              <div key={d} style={{ minHeight: 74, padding: 2, borderRight: "1px solid #e5e7eb", borderBottom: "1px solid #e5e7eb", background: inMonth ? "#fff" : "#fafafa", minWidth: 0 }}>
+                <div style={{ textAlign: "center", fontSize: 11, marginBottom: 1 }}>
+                  <span style={{
+                    display: "inline-block", minWidth: 20, lineHeight: "20px", borderRadius: 10,
+                    background: isToday ? "#10b981" : undefined, color: isToday ? "#fff" : inMonth ? "#374151" : "#c0c4cc", fontWeight: isToday ? 700 : 400,
+                  }}>{+d.slice(8)}</span>
+                </div>
+                <div style={{ opacity: inMonth ? 1 : 0.45 }}>
+                  {evs.slice(0, 4).map((e) => chip(e, true))}
+                  {evs.length > 4 && <div style={{ fontSize: 9.5, color: "#6b7280", textAlign: "center" }}>+{evs.length - 4}</div>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 10.5, color: "#6b7280", marginTop: 8 }}>
+          <span><span style={{ color: STATUS_COLOR.received }}>■</span> received</span>
+          <span><span style={{ color: STATUS_COLOR.declared }}>■</span> declared / announced</span>
+          <span><span style={{ color: STATUS_COLOR.estimated }}>□</span> estimated</span>
+          <span><span style={{ color: KIND_COLOR.ex }}>■</span> x = ex-date</span>
+          <span><span style={{ color: KIND_COLOR.ann }}>■</span> a = announced</span>
+          <span style={{ color: "#9ca3af" }}>dashed = estimated date · tap for details</span>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="st">{monthLabel(month)} · day by day</div>
+        {agenda.length === 0 && <div style={{ fontSize: 13, color: "#9ca3af" }}>No dividend dates this month.</div>}
+        {agenda.map((d) => (
+          <div key={d} style={{ borderTop: "1px solid #f3f4f6", padding: "8px 0" }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: d === realToday ? "#10b981" : "#6b7280", textTransform: "uppercase", letterSpacing: ".04em", marginBottom: 4 }}>
+              {fmtShortDay(d)} {d >= realToday && <span style={{ fontWeight: 400, textTransform: "none" }}>· {relDays(d, realToday)}</span>}
+            </div>
+            {byDay[d].map((e) => {
+              const col = e.kind === "pay" ? STATUS_COLOR[e.div.status] : KIND_COLOR[e.kind];
+              return (
+                <button key={e.kind + e.div.id} onClick={() => setSel(e.div)}
+                  style={{ display: "flex", width: "100%", alignItems: "center", gap: 8, padding: "5px 0", background: "none", border: 0, cursor: "pointer", textAlign: "left" }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 4, background: col, flex: "none" }} />
+                  <span style={{ fontWeight: 700, fontSize: 13, flex: "none" }}>{e.div.symbol}</span>
+                  <span style={{ fontSize: 12, color: "#9ca3af", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>{e.div.name}</span>
+                  <span style={{ fontSize: 11, color: col, fontWeight: 600, flex: "none" }}>
+                    {e.kind === "pay" ? STATUS_LABEL[e.div.status] : KIND_LABEL[e.kind]}
+                  </span>
+                  <span style={{ fontSize: 13, fontWeight: 700, minWidth: 70, textAlign: "right", flex: "none", color: e.kind === "pay" ? "#111827" : "#9ca3af" }}>
+                    {e.div.status === "estimated" || e.div.status === "due" ? "~" : ""}{fmtCcy(amt(e.div), base)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
+        <div style={{ fontSize: 10.5, color: "#9ca3af", marginTop: 10, lineHeight: 1.5 }}>
+          Pay dates: IBKR (received and declared), otherwise estimated from each holding&apos;s usual rhythm.
+          Ex-dates: IBKR&apos;s dividend accruals, or Yahoo where its amounts match yours.
+          Announcement dates: Nasdaq, for US listings only ({usCount} of {holdings.length} holdings) — no free source publishes them for European lines.
+        </div>
+      </div>
+
+      {sel && <DividendCard d={sel} base={base} mode={mode} today={realToday} onClose={() => setSel(null)} />}
+    </div>
+  );
+}
+
+function DividendCard({ d, base, mode, today, onClose }: { d: Div; base: string; mode: "net" | "gross"; today: string; onClose: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  const col = STATUS_COLOR[d.status];
+  const est = d.status === "estimated" || d.status === "due";
+  const amount = mode === "gross" ? d.gross : d.net;
+  const wht = d.gross - d.net;
+
+  const steps: { label: string; done: boolean; text: string }[] = [
+    {
+      label: "Announced",
+      done: d.status !== "estimated" && d.status !== "due",
+      text: d.ann ? `Confirmed · ${fmtLong(d.ann)}`
+        : d.status === "received" || d.status === "declared" ? "Confirmed · date not published for this listing"
+        : "Not announced yet",
+    },
+    {
+      label: "Ex-date",
+      done: !!d.ex && d.ex <= today,
+      text: d.ex ? `${d.exEstimated ? "~" : ""}${relDays(d.ex, today)} · ${fmtLong(d.ex)}${d.exEstimated ? " (estimated)" : ""}` : "Unknown",
+    },
+    {
+      label: "Payment",
+      done: d.status === "received",
+      text: `${est ? "~" : ""}${relDays(d.pay, today)} · ${fmtLong(d.pay)}${est ? " (estimated)" : ""}${d.status === "due" ? " — late by its usual rhythm" : ""}`,
+    },
+  ];
+
+  return (
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,.45)", zIndex: 1000, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
+      <div onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${d.symbol} dividend`}
+        style={{ background: "#fff", width: "100%", maxWidth: 440, maxHeight: "92vh", overflowY: "auto", borderRadius: "16px 16px 0 0", padding: "18px 22px 28px", boxShadow: "0 -8px 30px rgba(0,0,0,.15)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+          <div>
+            <div style={{ fontSize: 26, fontWeight: 800, lineHeight: 1.1 }}>Dividend</div>
+            <div style={{ fontSize: 14, fontWeight: 600, color: col, marginTop: 4 }}>{d.symbol}</div>
+            <div style={{ fontSize: 12, color: "#6b7280" }}>{d.name}</div>
+          </div>
+          <button className="btn-s" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+        <div style={{ fontSize: 14, marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>
+          {est ? "~" : ""}{fmtLong(d.pay)}
+          <span className="pill" style={{ fontSize: 10, background: est ? "transparent" : col, color: est ? col : "#fff", border: `1px solid ${col}` }}>{STATUS_LABEL[d.status]}</span>
+        </div>
+
+        <div style={{
+          width: 190, height: 190, borderRadius: "50%", margin: "22px auto",
+          background: est ? "#fff" : col, border: est ? `3px dashed ${col}` : "none", color: est ? col : "#fff",
+          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+        }}>
+          <div style={{ fontSize: 34, fontWeight: 700 }}>{est ? "~" : ""}{fmtCcy(amount, base)}</div>
+          <div style={{ fontSize: 12, opacity: 0.9, marginTop: 4 }}>
+            {d.perShare != null ? `${fmtNum(d.perShare, 4)} ${d.ccy}` : "—"}{d.shares != null ? ` × ${fmtNum(d.shares, d.shares % 1 ? 2 : 0)} shares` : ""}
+          </div>
+          <div style={{ fontSize: 11, opacity: 0.8, marginTop: 2 }}>{mode}</div>
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "center", gap: 16, fontSize: 12, color: "#6b7280", marginBottom: 18 }}>
+          <span>Gross {fmtCcy(d.gross, base)}</span>
+          <span>Withholding {wht > 0.005 ? `−${fmtCcy(wht, base)}` : "—"}</span>
+          <span>Net {fmtCcy(d.net, base)}</span>
+        </div>
+
+        {steps.map((s, i) => (
+          <div key={s.label} style={{ display: "flex", gap: 14, position: "relative", paddingBottom: i < steps.length - 1 ? 22 : 0 }}>
+            {i < steps.length - 1 && <div style={{ position: "absolute", left: 15, top: 32, bottom: 0, width: 2, background: "#e5e7eb" }} />}
+            <div style={{
+              width: 32, height: 32, borderRadius: 16, flex: "none", display: "flex", alignItems: "center", justifyContent: "center",
+              background: s.done ? "#10b981" : "#d1d5db", color: "#fff", fontSize: s.done ? 16 : 14, fontWeight: 700,
+            }}>{s.done ? "✓" : "…"}</div>
+            <div>
+              <div style={{ fontSize: 15, fontWeight: 700 }}>{s.label}</div>
+              <div style={{ fontSize: 13, color: "#4b5563", marginTop: 2 }}>{s.text}</div>
+            </div>
+          </div>
+        ))}
+
+        <div style={{ fontSize: 10.5, color: "#9ca3af", marginTop: 18, lineHeight: 1.5 }}>
+          {d.status === "received" && "Amount and withholding as booked by IBKR."}
+          {d.status === "declared" && "Declared: IBKR has accrued it. Net applies this holding's usual withholding."}
+          {d.status === "announced" && "Announced on Nasdaq, not accrued by IBKR yet. Net applies this holding's usual withholding."}
+          {est && "Estimated from this holding's usual payments: date and amount may change when it is announced."}
+        </div>
+      </div>
+    </div>
+  );
+}
