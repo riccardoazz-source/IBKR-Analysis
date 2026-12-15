@@ -185,8 +185,12 @@ function footer(w, json) {
   legend.font = Font.systemFont(9);
   legend.textColor = C.sub;
   f.addSpacer();
+  // IBKR's figures are end-of-day: "close" is the last market day they cover.
+  // The time is when this widget last redrew, which also moves the day counts.
   const day = json.statementTo ? new Date(`${json.statementTo}T12:00:00`) : null;
-  const t = f.addText(day ? `data ${day.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : "");
+  const now = new Date();
+  const hm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const t = f.addText(`${day ? `close ${day.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} · ` : ""}${hm}`);
   t.font = Font.systemFont(9);
   t.textColor = C.sub;
 }
