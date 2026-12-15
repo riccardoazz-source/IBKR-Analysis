@@ -111,6 +111,7 @@ export async function GET() {
       net: r2(rec.net + toCome.reduce((s, p) => s + p.net, 0)),
       gross: r2(rec.gross + toCome.reduce((s, p) => s + p.gross, 0)),
       receivedNet: r2(rec.net),
+      receivedGross: r2(rec.gross),
       prevKey: prevMonth,
       prevNet: r2(prev.net),
       prevGross: r2(prev.gross),

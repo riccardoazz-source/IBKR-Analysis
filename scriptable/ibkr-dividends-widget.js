@@ -121,6 +121,13 @@ function header(w, json, offline) {
     text(h, ` ${ARROW[dir]}`, F.arrow, C[dir]);
     if (!compact && dir !== "same") text(h, ` ${Math.abs(pct).toFixed(0)}%`, 10.5, C[dir], "medium");
   }
+  // The month's total is what has come in plus what is still due in it.
+  if (!compact && !oneLine && m.receivedNet != null) {
+    const got = gross ? m.receivedGross ?? m.receivedNet : m.receivedNet;
+    const b = w.addStack();
+    b.addSpacer();
+    text(b, `${money(got, json.currency)} received + ${money(cur - got, json.currency)} to come · vs ${monthName(m.prevKey, "short")} ${money(prev, json.currency)}`, 9, C.sub);
+  }
 }
 
 function dot(stack, it) {
@@ -137,8 +144,7 @@ function amount(stack, it, ccy) {
   text(stack, `${it.status === "estimated" ? "~" : ""}${money(amountOf(it), ccy)}`, F.amt, C.amount, "medium");
 }
 
-function separator(w, last) {
-  if (last) return;
+function separator(w) {
   w.addSpacer(F.gap);
   if (!compact) {
     const l = w.addStack();
@@ -149,8 +155,22 @@ function separator(w, last) {
   }
 }
 
+// Where a new month starts: "JANUARY ─────────".
+function monthDivider(w, key, first) {
+  if (!first) w.addSpacer(F.gap + 1);
+  const d = w.addStack();
+  d.centerAlignContent();
+  text(d, monthName(key, compact ? "short" : "long").toUpperCase(), compact ? 8 : 9, C.amount, "semibold");
+  d.addSpacer(6);
+  const l = d.addStack();
+  l.size = new Size(0, 1);
+  l.backgroundColor = C.amount;
+  l.addSpacer();
+  w.addSpacer(F.gap + 1);
+}
+
 // Medium: one line per payment.
-function rowOneLine(w, it, ccy, last) {
+function rowOneLine(w, it, ccy) {
   const r = w.addStack();
   r.centerAlignContent();
   dot(r, it);
@@ -162,11 +182,10 @@ function rowOneLine(w, it, ccy, last) {
   text(r, whenText(it), F.when, it.status === "due" ? C.due : C.text);
   r.addSpacer(8);
   amount(r, it, ccy);
-  separator(w, last);
 }
 
 // Large and small: symbol over name, when over amount.
-function rowTwoLines(w, it, ccy, last) {
+function rowTwoLines(w, it, ccy) {
   const r = w.addStack();
   r.centerAlignContent();
 
@@ -189,7 +208,6 @@ function rowTwoLines(w, it, ccy, last) {
   rb.centerAlignContent();
   rb.addSpacer();
   amount(rb, it, ccy);
-  separator(w, last);
 }
 
 function footer(w, json) {
@@ -229,9 +247,19 @@ async function build() {
     w.addSpacer();
     return w;
   }
-  const items = json.items.filter((i) => i.status === "due" || daysUntil(i.pay) >= 0).slice(0, ROWS[family] || 8);
+  let items = json.items.filter((i) => i.status === "due" || daysUntil(i.pay) >= 0).slice(0, ROWS[family] || 8);
+  // a month divider takes about the room of a row's gap: make space for it
+  const months = new Set(items.map((i) => i.pay.slice(0, 7)));
+  if (months.size > 1 && items.length > 3) items = items.slice(0, items.length - 1);
   if (!items.length) text(w, "No dividends in the next 90 days", 12, C.sub);
-  items.forEach((it, i) => (oneLine ? rowOneLine : rowTwoLines)(w, it, json.currency, i === items.length - 1));
+  const cur = json.month ? json.month.key : localYmd(new Date()).slice(0, 7);
+  items.forEach((it, i) => {
+    const k = it.pay.slice(0, 7);
+    const before = i ? items[i - 1].pay.slice(0, 7) : cur;
+    if (k !== before && it.status !== "due") monthDivider(w, k, i === 0);
+    else if (i) separator(w);
+    (oneLine ? rowOneLine : rowTwoLines)(w, it, json.currency);
+  });
   footer(w, json);
   return w;
 }
