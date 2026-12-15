@@ -4,7 +4,7 @@ import { dbConfigured, findPortfolioByName, listPortfolios, getPortfolioXml } fr
 import { parseFlexOnServer } from "@/lib/server-parse";
 import { forecastClock, holdingsOf, fxRates, forecastHoldings, type YahooHistory } from "@/lib/dividend-forecast";
 import { findDividendHistory } from "@/lib/yahoo-dividends";
-import { addDays } from "@/lib/forecast";
+import { addDays, monthKey } from "@/lib/forecast";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,20 +55,66 @@ export async function GET() {
     const forecasts = forecastHoldings(data, holdings, yahoo, fxRates(data), clock);
 
     const until = addDays(clock.realToday, DAYS_AHEAD);
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+
+    // Each payment against the one before it of the same holding, per share
+    // (so buying or selling shares doesn't count as a raise or a cut): the
+    // first upcoming one against the last received, then each against the last.
+    const SAME = 0.005;
+    const versus = (cur: number, prev: number | null) =>
+      prev == null || !(prev > 0) ? null : Math.abs(cur / prev - 1) < SAME ? "same" : cur > prev ? "up" : "down";
     const items = forecasts
-      .flatMap((f) => f.payments.map((p) => ({ f, p })))
+      .flatMap((f) => {
+        const last = [...f.past].reverse().find((x) => x.perShare && x.perShare > 0);
+        let prevRate: number | null = last?.perShare ?? null;
+        let prevCcy = last?.ccy ?? null;
+        return f.payments.map((p) => {
+          const comparable = prevRate != null && prevCcy === p.ccy;
+          const change = comparable ? versus(p.perShare, prevRate) : null;
+          const changePct = comparable && prevRate! > 0 ? Math.round((p.perShare / prevRate! - 1) * 1000) / 10 : null;
+          prevRate = p.perShare;
+          prevCcy = p.ccy;
+          return { f, p, change, changePct };
+        });
+      })
       .filter(({ p }) => p.pay <= until)
       .sort((a, b) => a.p.pay.localeCompare(b.p.pay) || b.p.net - a.p.net)
       .slice(0, MAX_ITEMS)
-      .map(({ f, p }) => ({
+      .map(({ f, p, change, changePct }) => ({
         symbol: f.symbol,
         name: pretty(f.description || f.symbol),
         pay: p.pay,
         ex: p.ex,
-        net: Math.round(p.net * 100) / 100,
-        gross: Math.round(p.gross * 100) / 100,
+        net: r2(p.net),
+        gross: r2(p.gross),
         status: p.declared ? "declared" : p.dueSince ? "due" : "estimated",
+        /** per share, against the holding's previous payment */
+        change,
+        changePct,
       }));
+
+    // This month: received so far plus everything still due in it (declared or
+    // estimated), against what the previous month brought.
+    const thisMonth = monthKey(clock.realToday);
+    const prevMonth = monthKey(addDays(`${thisMonth}-01`, -1));
+    const receivedIn = (m: string) => {
+      const t = { gross: 0, net: 0 };
+      data.dividends.forEach((d) => { if (d.date && monthKey(d.date.toISOString().slice(0, 10)) === m) { t.gross += d.amount * d.fxRate; t.net += d.amount * d.fxRate; } });
+      data.withholding.forEach((w) => { if (w.date && monthKey(w.date.toISOString().slice(0, 10)) === m) t.net += w.amount * w.fxRate; });
+      return t;
+    };
+    const rec = receivedIn(thisMonth);
+    const toCome = forecasts.flatMap((f) => f.payments).filter((p) => monthKey(p.pay) === thisMonth);
+    const prev = receivedIn(prevMonth);
+    const month = {
+      key: thisMonth,
+      net: r2(rec.net + toCome.reduce((s, p) => s + p.net, 0)),
+      gross: r2(rec.gross + toCome.reduce((s, p) => s + p.gross, 0)),
+      receivedNet: r2(rec.net),
+      prevKey: prevMonth,
+      prevNet: r2(prev.net),
+      prevGross: r2(prev.gross),
+    };
 
     return NextResponse.json(
       {
@@ -76,6 +122,7 @@ export async function GET() {
         syncedAt: row.updated_at,
         statementTo: clock.reportDay,
         currency: data.account.currency,
+        month,
         items,
       },
       { headers: { "cache-control": "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400" } },

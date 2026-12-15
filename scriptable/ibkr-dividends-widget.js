@@ -13,19 +13,24 @@
 const APP = "https://ibkr-analysis-five.vercel.app";
 const API = `${APP}/api/widget`;
 
+const dyn = (light, dark) => Color.dynamic(new Color(light), new Color(dark));
 const C = {
-  bg: Color.dynamic(new Color("#ffffff"), new Color("#1c1c1e")),
-  text: Color.dynamic(new Color("#111827"), new Color("#ffffff")),
-  sub: Color.dynamic(new Color("#6b7280"), new Color("#98989f")),
-  line: Color.dynamic(new Color("#e5e7eb"), new Color("#2c2c2e")),
-  amount: Color.dynamic(new Color("#d97706"), new Color("#f5b74f")),
-  declared: new Color("#16a34a"),
-  due: new Color("#dc2626"),
-  estimated: Color.dynamic(new Color("#9ca3af"), new Color("#636366")),
+  bg: dyn("#ffffff", "#0e0e10"),
+  text: dyn("#111111", "#ffffff"),
+  sub: dyn("#6e6e73", "#8e8e93"),
+  line: dyn("#e5e5ea", "#1f1f22"),
+  amount: dyn("#c77700", "#f0a23b"),
+  declared: dyn("#1f9d4d", "#30d158"),
+  estimated: dyn("#007aff", "#64a8ff"),
+  due: dyn("#d70015", "#ff453a"),
+  up: dyn("#1f9d4d", "#30d158"),
+  down: dyn("#d70015", "#ff453a"),
+  same: dyn("#8e8e93", "#8e8e93"),
 };
 
 const family = config.widgetFamily || "large";
 const gross = String(args.widgetParameter || "").toLowerCase().includes("gross");
+const amountOf = (x) => (gross ? x.gross : x.net);
 
 // ---- data: from the app, or the last copy saved on the phone when offline ----
 const fm = FileManager.local();
@@ -48,7 +53,7 @@ async function load() {
 // ---- formatting ----
 function money(v, ccy) {
   try {
-    return new Intl.NumberFormat("it-IT", { style: "currency", currency: ccy, maximumFractionDigits: v >= 100 ? 0 : 2 }).format(v);
+    return new Intl.NumberFormat("it-IT", { style: "currency", currency: ccy, maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2 }).format(v);
   } catch (_) {
     return `${v.toFixed(2)} ${ccy}`;
   }
@@ -74,74 +79,94 @@ function whenText(it) {
   return `in ${n} days`;
 }
 
+const ARROW = { up: "▲", down: "▼", same: "=" };
+const monthName = (key, style) => new Date(`${key}-15T12:00:00`).toLocaleDateString("en-GB", { month: style });
+
 // ---- layout ----
-const ROWS = { small: 3, medium: 4, large: 7, extraLarge: 7 };
+const ROWS = { small: 3, medium: 4, large: 8, extraLarge: 8 };
 const compact = family === "small";
 const oneLine = family === "medium";
+const F = compact
+  ? { title: 12, sym: 12, name: 10, when: 10, amt: 11, dot: 7, arrow: 7, gap: 4 }
+  : { title: 14, sym: 13, name: 10.5, when: 12, amt: 12.5, dot: 7, arrow: 8, gap: oneLine ? 4 : 5 };
 
+// Only names shrink (with "…") when a row runs out of room.
+function text(stack, s, size, color, weight, shrink) {
+  const t = stack.addText(s);
+  t.font = weight === "bold" ? Font.boldSystemFont(size) : weight === "semibold" ? Font.semiboldSystemFont(size)
+    : weight === "medium" ? Font.mediumSystemFont(size) : Font.systemFont(size);
+  t.textColor = color;
+  t.lineLimit = 1;
+  if (!shrink) t.minimumScaleFactor = 1;
+  return t;
+}
+
+// "Dec 412 € ▲ 8%": this month (received + still to come) against last month.
 function header(w, json, offline) {
   const h = w.addStack();
   h.centerAlignContent();
-  const t = h.addText("Dividends");
-  t.font = Font.boldSystemFont(compact ? 13 : 15);
-  t.textColor = C.text;
+  text(h, "Dividends", F.title, C.text, "bold");
   h.addSpacer();
-  if (!compact && json) {
-    const in30 = json.items.filter((i) => daysUntil(i.pay) <= 30).reduce((s, i) => s + (gross ? i.gross : i.net), 0);
-    const s = h.addText(`${offline ? "offline · " : ""}30d ${money(in30, json.currency)}${gross ? " gross" : ""}`);
-    s.font = Font.mediumSystemFont(11);
-    s.textColor = C.sub;
+  if (!json) return;
+  if (offline) text(h, "offline · ", 9, C.sub);
+  const m = json.month;
+  if (!m) return;
+  const cur = amountOf(m);
+  const prev = gross ? m.prevGross : m.prevNet;
+  text(h, `${monthName(m.key, "short")} `, compact ? 9.5 : 11, C.sub, "medium");
+  text(h, money(cur, json.currency), compact ? 10 : 11.5, C.text, "semibold");
+  if (prev > 0) {
+    const pct = (cur / prev - 1) * 100;
+    const dir = Math.abs(pct) < 0.5 ? "same" : pct > 0 ? "up" : "down";
+    text(h, ` ${ARROW[dir]}`, F.arrow, C[dir]);
+    if (!compact && dir !== "same") text(h, ` ${Math.abs(pct).toFixed(0)}%`, 10.5, C[dir], "medium");
   }
 }
 
-function dotText(stack, it, size) {
-  const d = stack.addText(it.status === "estimated" ? "○ " : "● ");
-  d.font = Font.systemFont(size);
-  d.textColor = C[it.status] || C.estimated;
+function dot(stack, it) {
+  text(stack, it.status === "estimated" ? "○" : "●", F.dot, C[it.status] || C.estimated);
+  stack.addSpacer(4);
 }
 
-function amountText(it) {
-  return `${it.status === "estimated" ? "~" : ""}${money(gross ? it.gross : it.net, it.ccy)}`;
+// "▲ 94,75 €": the arrow compares the payment per share with the holding's previous one.
+function amount(stack, it, ccy) {
+  if (it.change) {
+    text(stack, ARROW[it.change], F.arrow, C[it.change]);
+    stack.addSpacer(3);
+  }
+  text(stack, `${it.status === "estimated" ? "~" : ""}${money(amountOf(it), ccy)}`, F.amt, C.amount, "medium");
 }
 
 function separator(w, last) {
   if (last) return;
-  w.addSpacer(oneLine ? 5 : 6);
-  if (compact) return;
-  const l = w.addStack();
-  l.size = new Size(0, 0.5);
-  l.backgroundColor = C.line;
-  l.addSpacer();
-  w.addSpacer(oneLine ? 5 : 6);
+  w.addSpacer(F.gap);
+  if (!compact) {
+    const l = w.addStack();
+    l.size = new Size(0, 0.5);
+    l.backgroundColor = C.line;
+    l.addSpacer();
+    w.addSpacer(F.gap);
+  }
 }
 
-// Medium: one line per payment — symbol, name, then when and how much.
-function rowOneLine(w, it, last) {
+// Medium: one line per payment.
+function rowOneLine(w, it, ccy, last) {
   const r = w.addStack();
   r.centerAlignContent();
-  dotText(r, it, 8);
-  const s = r.addText(it.symbol);
-  s.font = Font.semiboldSystemFont(14);
-  s.textColor = C.text;
+  dot(r, it);
+  text(r, it.symbol, F.sym, C.text, "semibold");
   r.addSpacer(6);
-  const n = r.addText(it.name);
-  n.font = Font.systemFont(12);
-  n.textColor = C.sub;
-  n.lineLimit = 1;
+  text(r, it.name, F.name, C.sub, null, true);
   r.addSpacer();
+  r.addSpacer(6);
+  text(r, whenText(it), F.when, it.status === "due" ? C.due : C.text);
   r.addSpacer(8);
-  const when = r.addText(whenText(it));
-  when.font = Font.systemFont(13);
-  when.textColor = it.status === "due" ? C.due : C.text;
-  r.addSpacer(8);
-  const amt = r.addText(amountText(it));
-  amt.font = Font.mediumSystemFont(13);
-  amt.textColor = C.amount;
+  amount(r, it, ccy);
   separator(w, last);
 }
 
-// Large and small: two lines, as in a list — symbol over name, when over amount.
-function rowTwoLines(w, it, last) {
+// Large and small: symbol over name, when over amount.
+function rowTwoLines(w, it, ccy, last) {
   const r = w.addStack();
   r.centerAlignContent();
 
@@ -149,17 +174,9 @@ function rowTwoLines(w, it, last) {
   left.layoutVertically();
   const sym = left.addStack();
   sym.centerAlignContent();
-  dotText(sym, it, compact ? 8 : 9);
-  const s = sym.addText(it.symbol);
-  s.font = Font.semiboldSystemFont(compact ? 13 : 15);
-  s.textColor = C.text;
-  s.lineLimit = 1;
-  if (!compact) {
-    const n = left.addText(it.name);
-    n.font = Font.systemFont(12);
-    n.textColor = C.sub;
-    n.lineLimit = 1;
-  }
+  dot(sym, it);
+  text(sym, it.symbol, F.sym, C.text, "semibold");
+  if (!compact) text(left, it.name, F.name, C.sub, null, true);
 
   r.addSpacer();
 
@@ -167,59 +184,54 @@ function rowTwoLines(w, it, last) {
   right.layoutVertically();
   const rt = right.addStack();
   rt.addSpacer();
-  const when = rt.addText(whenText(it));
-  when.font = Font.systemFont(compact ? 11 : 14);
-  when.textColor = it.status === "due" ? C.due : C.text;
+  text(rt, whenText(it), F.when, it.status === "due" ? C.due : C.text);
   const rb = right.addStack();
+  rb.centerAlignContent();
   rb.addSpacer();
-  const amt = rb.addText(amountText(it));
-  amt.font = Font.mediumSystemFont(compact ? 11 : 14);
-  amt.textColor = C.amount;
+  amount(rb, it, ccy);
   separator(w, last);
 }
 
 function footer(w, json) {
   w.addSpacer();
   const f = w.addStack();
-  const legend = f.addText(compact || oneLine ? "" : "● declared   ○ ~ estimated");
-  legend.font = Font.systemFont(9);
-  legend.textColor = C.sub;
+  f.centerAlignContent();
+  if (!compact && !oneLine) {
+    text(f, "●", 7, C.declared);
+    text(f, " declared   ", 9, C.sub);
+    text(f, "○", 7, C.estimated);
+    text(f, " ~ estimated   ", 9, C.sub);
+    text(f, "▲▼", 7, C.sub);
+    text(f, " vs previous", 9, C.sub);
+  }
   f.addSpacer();
   // IBKR's figures are end-of-day: "close" is the last market day they cover.
   // The time is when this widget last redrew, which also moves the day counts.
   const day = json.statementTo ? new Date(`${json.statementTo}T12:00:00`) : null;
   const now = new Date();
   const hm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  const t = f.addText(`${day ? `close ${day.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} · ` : ""}${hm}`);
-  t.font = Font.systemFont(9);
-  t.textColor = C.sub;
+  text(f, `${day && !compact ? `close ${day.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} · ` : ""}${hm}`, 9, C.sub);
 }
 
 async function build() {
   const w = new ListWidget();
   w.backgroundColor = C.bg;
   w.url = APP;
-  w.setPadding(compact ? 12 : 14, compact ? 12 : 16, compact ? 10 : 12, compact ? 12 : 16);
+  w.setPadding(compact ? 12 : 13, compact ? 12 : 15, compact ? 10 : 11, compact ? 12 : 15);
   w.refreshAfterDate = new Date(Date.now() + 30 * 60 * 1000);
 
   const { json, offline, error } = await load();
   header(w, json, offline);
-  w.addSpacer(compact || oneLine ? 6 : 10);
+  w.addSpacer(compact || oneLine ? 6 : 8);
 
   if (error) {
-    const e = w.addText(`Couldn't load: ${error}`);
-    e.font = Font.systemFont(11);
-    e.textColor = C.due;
+    text(w, `Couldn't load: ${error}`, 11, C.due);
     w.addSpacer();
     return w;
   }
-  const items = json.items.filter((i) => i.status === "due" || daysUntil(i.pay) >= 0).slice(0, ROWS[family] || 7);
-  if (!items.length) {
-    const e = w.addText("No dividends in the next 90 days");
-    e.font = Font.systemFont(12);
-    e.textColor = C.sub;
-  }
-  items.forEach((it, i) => (oneLine ? rowOneLine : rowTwoLines)(w, { ...it, ccy: json.currency }, i === items.length - 1));
+  const items = json.items.filter((i) => i.status === "due" || daysUntil(i.pay) >= 0).slice(0, ROWS[family] || 8);
+  if (!items.length) text(w, "No dividends in the next 90 days", 12, C.sub);
+  items.forEach((it, i) => (oneLine ? rowOneLine : rowTwoLines)(w, it, json.currency, i === items.length - 1));
   footer(w, json);
   return w;
 }
