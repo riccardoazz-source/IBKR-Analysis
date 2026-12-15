@@ -14,11 +14,11 @@ interface YahooQuote {
 
 interface YahooResult {
   timestamp: number[];
-  indicators: { quote: YahooQuote[] };
+  indicators: { quote: YahooQuote[]; adjclose?: { adjclose: (number | null)[] }[] };
 }
 
-async function fetchYahoo(ticker: string, from: Date, to: Date): Promise<{ ytd: number; series: { date: string; cum: number }[] } | null> {
-  const p1 = Math.floor(from.getTime() / 1000);
+async function fetchYahoo(ticker: string, fetchFrom: Date, to: Date, from: Date): Promise<{ ytd: number; series: { date: string; cum: number }[] } | null> {
+  const p1 = Math.floor(fetchFrom.getTime() / 1000);
   const p2 = Math.floor(to.getTime() / 1000);
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${ticker}?interval=1d&period1=${p1}&period2=${p2}`;
 
@@ -48,21 +48,25 @@ async function fetchYahoo(ticker: string, from: Date, to: Date): Promise<{ ytd: 
 
   const result = json.chart.result[0];
   const timestamps = result.timestamp;
-  const closes = result.indicators.quote[0].close;
+  // Total return: the close adjusted for dividends (and splits), so a fund's
+  // payouts count as reinvested; the plain close where Yahoo gives no adjusted one.
+  const adj = result.indicators.adjclose?.[0]?.adjclose;
+  const closes = adj?.length === timestamps?.length ? adj : result.indicators.quote[0].close;
 
   if (!timestamps?.length || !closes?.length) return null;
 
-  // Find the base price: last close strictly before `from`
-  // (i.e. the close at end of the day before our period start)
+  // The base is the last close before the period starts — the close the
+  // period's first day moves from (for YTD, the 31 December close) — or the
+  // first close when there is none before it.
+  const startKey = from.toISOString().slice(0, 10);
+  const dayOf = (i: number) => new Date(timestamps[i] * 1000).toISOString().slice(0, 10);
   let basePrice: number | null = null;
   let baseIdx = -1;
   for (let i = 0; i < timestamps.length; i++) {
-    if (closes[i] != null) {
-      // Accept the first valid close as base (it represents start-of-period value)
-      baseIdx = i;
-      basePrice = closes[i];
-      break;
-    }
+    if (closes[i] == null) continue;
+    if (baseIdx >= 0 && dayOf(i) >= startKey) break;
+    baseIdx = i;
+    basePrice = closes[i];
   }
 
   if (basePrice == null || baseIdx < 0) return null;
@@ -94,11 +98,12 @@ export async function GET(req: NextRequest) {
     : new Date(now.getFullYear(), 0, 1);
   // Subtract 5 days from fromDate to capture the last close before period start
   const fetchFrom = new Date(fromDate.getTime() - 5 * 86400000);
-  const toDate = toParam ? new Date(toParam) : now;
+  // Yahoo's period2 is exclusive: one day more, so the last day's close is in
+  const toDate = new Date((toParam ? new Date(toParam) : now).getTime() + 86400000);
 
   const results = await Promise.allSettled(
     Object.entries(TICKERS).map(async ([key, ticker]) => {
-      const data = await fetchYahoo(ticker, fetchFrom, toDate);
+      const data = await fetchYahoo(ticker, fetchFrom, toDate, fromDate);
       return { key, data };
     })
   );

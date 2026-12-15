@@ -163,11 +163,13 @@ export default function BenchmarksTab({ data, benchmarks, setBenchmarks }: Props
         "5Y": now - 5 * 365 * 864e5,
       };
       const cut = cuts[period] || 0;
-      const r = chartData.filter((p) => new Date(p.date as string).getTime() >= cut);
-      slice = r.length >= 2 ? r : chartData;
+      const from = chartData.findIndex((p) => new Date(p.date as string).getTime() >= cut);
+      // start from the close before the period, so its first day's move counts
+      // (YTD measured from 31 December, as index providers do)
+      slice = from >= 0 && chartData.length - from >= 2 ? chartData.slice(Math.max(0, from - 1)) : chartData;
     }
 
-    // Step 2: rebase all series to 0% at first visible point
+    // Step 2: rebase all series to 0% at the first point (the close before the period)
     if (!slice.length) return slice;
     const first = slice[0];
     const keys = ["portfolio", "portfolioNoDiv", ...BENCH_DISPLAY.map((b) => b.key)] as string[];
