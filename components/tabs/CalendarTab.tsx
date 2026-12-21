@@ -37,8 +37,11 @@ interface Div {
   perShare: number | null;
   ccy: string;
   shares: number | null;
+  /** in the base currency */
   gross: number;
   net: number;
+  /** base currency per unit of `ccy`: gross / rate is the amount actually paid, in `ccy` */
+  rate: number;
 }
 interface Ev { kind: Kind; date: string; div: Div }
 
@@ -131,7 +134,7 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
           id: `r|${r.symbol}|${r.pay}`, symbol: r.symbol, name: nameOf(r.symbol), status: "received",
           pay: r.pay, ex, exEstimated: false, ann, perShare: r.perShare, ccy: r.ccy,
           shares: r.perShare ? Math.round((r.grossOrig / r.perShare) * 1000) / 1000 : null,
-          gross: r.gross, net: r.net,
+          gross: r.gross, net: r.net, rate: r.grossOrig ? r.gross / r.grossOrig : fx[r.ccy] ?? 0,
         });
       });
     });
@@ -149,6 +152,7 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
           id: `f|${f.symbol}|${p.pay}|${i}`, symbol: f.symbol, name: nameOf(f.symbol), status,
           pay: p.pay, ex: p.ex, exEstimated: p.exEstimated, ann: match?.declared ?? null,
           perShare: p.perShare, ccy: p.ccy, shares: f.shares, gross: p.gross, net: p.net,
+          rate: p.perShare > 0 && f.shares ? p.gross / (f.shares * p.perShare) : fx[p.ccy] ?? 0,
         };
         // Announced on Nasdaq, not accrued by IBKR yet: its dates and amount are known.
         if (match && !p.declared && match.pay) {
@@ -198,8 +202,16 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
   }, [events, show, gridStart, gridEnd]);
 
   const amt = (d: Div) => (mode === "gross" ? d.gross : d.net);
+  const orig = (d: Div, v: number) => origAmount(d, v, base);
   const monthPays = divs.filter((d) => d.pay.startsWith(month));
   const monthTotal = monthPays.reduce((s, d) => s + amt(d), 0);
+  // What the month pays in each currency, as the money actually arrives.
+  const monthByCcy = Object.entries(monthPays.reduce<Record<string, number>>((m, d) => {
+    const o = orig(d, amt(d));
+    const k = o != null ? d.ccy : base;
+    m[k] = (m[k] ?? 0) + (o ?? amt(d));
+    return m;
+  }, {})).sort((a, b) => (a[0] === base ? 1 : b[0] === base ? -1 : b[1] - a[1]));
   const monthReceived = monthPays.filter((d) => d.status === "received").reduce((s, d) => s + amt(d), 0);
   const agenda = days.filter((d) => d.startsWith(month) && byDay[d]?.length);
   // Where today falls in the month's list: before its first day still ahead.
@@ -255,6 +267,11 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
         <div style={{ fontSize: 12, color: "#6b7280", marginBottom: 8 }}>
           <strong style={{ color: "#d97706", fontSize: 14 }}>{fmtCcy(monthTotal, base)}</strong> {mode} paid in {monthLabel(month).split(" ")[0]}
           {monthReceived > 0 && monthReceived < monthTotal - 0.005 && <> · {fmtCcy(monthReceived, base)} received + {fmtCcy(monthTotal - monthReceived, base)} to come</>}
+          {monthByCcy.length > 1 || (monthByCcy[0] && monthByCcy[0][0] !== base) ? (
+            <div style={{ marginTop: 2 }}>
+              as paid: {monthByCcy.map(([c, v], i) => <span key={c}>{i ? " + " : ""}<strong style={{ color: "#374151" }}>{fmtCcy(v, c)}</strong></span>)}
+            </div>
+          ) : null}
         </div>
 
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
@@ -320,8 +337,14 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
                   <span style={{ fontSize: 11, color: col, fontWeight: 600, flex: "none" }}>
                     {e.kind === "pay" ? STATUS_LABEL[e.div.status] : KIND_LABEL[e.kind]}
                   </span>
-                  <span style={{ fontSize: 13, fontWeight: 700, minWidth: 70, textAlign: "right", flex: "none", color: e.kind === "pay" ? "#111827" : "#9ca3af" }}>
-                    {e.div.status === "estimated" || e.div.status === "due" ? "~" : ""}{fmtCcy(amt(e.div), base)}
+                  <span style={{ minWidth: 76, textAlign: "right", flex: "none", color: e.kind === "pay" ? "#111827" : "#9ca3af", lineHeight: 1.25 }}>
+                    <span style={{ display: "block", fontSize: 13, fontWeight: 700 }}>
+                      {e.div.status === "estimated" || e.div.status === "due" ? "~" : ""}{fmtCcy(amt(e.div), base)}
+                    </span>
+                    {(() => {
+                      const o = orig(e.div, amt(e.div));
+                      return o != null && <span style={{ display: "block", fontSize: 11, color: "#9ca3af" }}>{fmtCcy(o, e.div.ccy)}</span>;
+                    })()}
                   </span>
                 </button>
               );
@@ -339,6 +362,11 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
       {sel && <DividendCard d={sel} base={base} mode={mode} today={realToday} onClose={() => setSel(null)} />}
     </div>
   );
+}
+
+// The amount in the currency the dividend is paid in, when that isn't the base currency.
+function origAmount(d: Div, v: number, base: string): number | null {
+  return d.ccy !== base && d.rate > 0 ? v / d.rate : null;
 }
 
 function DividendCard({ d, base, mode, today, onClose }: { d: Div; base: string; mode: "net" | "gross"; today: string; onClose: () => void }) {
@@ -394,17 +422,41 @@ function DividendCard({ d, base, mode, today, onClose }: { d: Div; base: string;
           display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
         }}>
           <div style={{ fontSize: 34, fontWeight: 700 }}>{est ? "~" : ""}{fmtCcy(amount, base)}</div>
+          {origAmount(d, amount, base) != null && (
+            <div style={{ fontSize: 15, fontWeight: 600, opacity: 0.95 }}>= {fmtCcy(origAmount(d, amount, base)!, d.ccy)}</div>
+          )}
           <div style={{ fontSize: 12, opacity: 0.9, marginTop: 4 }}>
             {d.perShare != null ? `${fmtNum(d.perShare, 4)} ${d.ccy}` : "—"}{d.shares != null ? ` × ${fmtNum(d.shares, d.shares % 1 ? 2 : 0)} shares` : ""}
           </div>
           <div style={{ fontSize: 11, opacity: 0.8, marginTop: 2 }}>{mode}</div>
         </div>
 
-        <div style={{ display: "flex", justifyContent: "center", gap: 16, fontSize: 12, color: "#6b7280", marginBottom: 18 }}>
-          <span>Gross {fmtCcy(d.gross, base)}</span>
-          <span>Withholding {wht > 0.005 ? `−${fmtCcy(wht, base)}` : "—"}</span>
-          <span>Net {fmtCcy(d.net, base)}</span>
-        </div>
+        {(() => {
+          const foreign = origAmount(d, d.gross, base) != null;
+          const rows: [string, number][] = [["Gross", d.gross], ["Withholding", -wht], ["Net", d.net]];
+          const cell = (v: number, c: string) => (Math.abs(v) < 0.005 ? "—" : fmtCcy(v, c));
+          return (
+            <table className="tbl-compact" style={{ marginBottom: 18 }}>
+              {foreign && (
+                <thead><tr><th></th><th style={{ textAlign: "right" }}>{d.ccy}</th><th style={{ textAlign: "right" }}>{base}</th></tr></thead>
+              )}
+              <tbody>
+                {rows.map(([l, v]) => (
+                  <tr key={l}>
+                    <td style={{ color: "#6b7280", fontWeight: l === "Net" ? 700 : 400 }}>{l}</td>
+                    {foreign && <td style={{ textAlign: "right", fontWeight: l === "Net" ? 700 : 400 }}>{cell(origAmount(d, v, base) ?? 0, d.ccy)}</td>}
+                    <td style={{ textAlign: "right", fontWeight: l === "Net" ? 700 : 400 }}>{cell(v, base)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        })()}
+        {origAmount(d, d.gross, base) != null && (
+          <div className="note" style={{ marginTop: -10, marginBottom: 14 }}>
+            1 {d.ccy} = {fmtNum(d.rate, 4)} {base}{d.status === "received" ? ", IBKR's rate on the pay date" : ", the latest rate in your statement"}
+          </div>
+        )}
 
         {steps.map((s, i) => (
           <div key={s.label} style={{ display: "flex", gap: 14, position: "relative", paddingBottom: i < steps.length - 1 ? 22 : 0 }}>
