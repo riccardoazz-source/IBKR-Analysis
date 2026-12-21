@@ -191,6 +191,23 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
     })
     .sort((a, b) => +(a.payDate || a.exDate || 0) - +(b.payDate || b.exDate || 0)), [data.dividendAccruals]);
   const accruedNet = accruals.reduce((s, a) => s + a.netBase, 0);
+
+  // The same totals in the currencies the money was actually paid in.
+  const byCcy = (rows: { currency: string; amount: number }[]) => rows.reduce<Record<string, number>>((m, x) => {
+    m[x.currency] = (m[x.currency] ?? 0) + x.amount;
+    return m;
+  }, {});
+  const asPaid = (m: Record<string, number>) => {
+    const e = Object.entries(m).filter(([, v]) => Math.abs(v) >= 0.005);
+    if (!e.length || (e.length === 1 && e[0][0] === base)) return undefined;
+    return e.sort((a, b) => (a[0] === base ? 1 : b[0] === base ? -1 : Math.abs(b[1]) - Math.abs(a[1])))
+      .map(([c, v]) => fmtCcy(v, c)).join(" + ");
+  };
+  const grossCcy = byCcy(dividends);
+  const whtCcy = byCcy(withholding);
+  const netCcy = { ...grossCcy };
+  Object.entries(whtCcy).forEach(([c, v]) => { netCcy[c] = (netCcy[c] ?? 0) + v; });
+  const accruedCcy = byCcy(accruals.map((a) => ({ currency: a.currency, amount: a.grossAmount - a.tax })));
   const accruedByMonth = accruals.reduce<Record<string, { label: string; net: number }>>((m, a) => {
     if (!a.key) return m;
     m[a.key] = { label: a.label, net: (m[a.key]?.net || 0) + a.netBase };
@@ -298,13 +315,13 @@ export default function DividendsTab({ data }: { data: ParsedData }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div className={accruals.length || Math.abs(data.nav.dividendAccruals || 0) > 0.005 ? "g5" : "g4"}>
-        <Stat label={`Gross (${account.currency})`} value={fmtCcy(totalGrossEUR, account.currency)} />
-        <Stat label="Withholding Tax" value={fmtCcy(totalWHEUR, account.currency)} color="#dc2626" />
-        <Stat label="Net" value={fmtCcy(totalGrossEUR + totalWHEUR, account.currency)} color={DIV.text} size="lg" />
+        <Stat label={`Gross (${account.currency})`} value={fmtCcy(totalGrossEUR, account.currency)} sub={asPaid(grossCcy)} />
+        <Stat label="Withholding Tax" value={fmtCcy(totalWHEUR, account.currency)} color="#dc2626" sub={asPaid(whtCcy)} />
+        <Stat label="Net" value={fmtCcy(totalGrossEUR + totalWHEUR, account.currency)} color={DIV.text} size="lg" sub={asPaid(netCcy)} />
         <Stat label="Payments" value={dividends.length.toString()} sub={`${Object.keys(bySymbol).length} securities`} />
         {accruals.length > 0 && (
           <Stat label="Dividend accruals" value={fmtCcy(accruedNet, base)} color={ACCRUED}
-            sub={`${accruals.length} declared, not paid yet`} />
+            sub={`${accruals.length} declared, not paid yet${asPaid(accruedCcy) ? ` · ${asPaid(accruedCcy)}` : ""}`} />
         )}
         {/* No accrual rows in the query, but IBKR's NAV shows some: give the
             figure, and say where the detail comes from. */}
