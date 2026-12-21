@@ -1,7 +1,7 @@
 interface StatProps {
   label: string;
   value: string;
-  sub?: string;
+  sub?: React.ReactNode;
   color?: string;
   size?: "sm" | "md" | "lg";
 }

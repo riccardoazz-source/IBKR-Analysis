@@ -104,6 +104,22 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
     return { key: k, label, confirmed: +confirmed.toFixed(2), estimated: +estimated.toFixed(2) };
   });
   const yearConfirmed = chart.reduce((s, r) => s + r.confirmed, 0);
+
+  // Amounts in the currency each dividend is paid in (USD for most holdings).
+  const origOf = (p: Payment) => (p.ccy !== base && fx[p.ccy] ? amt(p) / fx[p.ccy] : null);
+  const addCcy = (m: Record<string, number>, c: string, v: number) => { m[c] = (m[c] ?? 0) + v; return m; };
+  const payCcy = (ps: Payment[], into: Record<string, number> = {}) =>
+    ps.reduce((m, p) => { const o = origOf(p); return addCcy(m, o != null ? p.ccy : base, o ?? amt(p)); }, into);
+  const asPaid = (m: Record<string, number>) => {
+    const e = Object.entries(m).filter(([, v]) => Math.abs(v) >= 0.005);
+    if (!e.length || (e.length === 1 && e[0][0] === base)) return null;
+    return e.sort((a, b) => (a[0] === base ? 1 : b[0] === base ? -1 : Math.abs(b[1]) - Math.abs(a[1])))
+      .map(([c, v]) => fmtCcy(v, c)).join(" + ");
+  };
+  // This year's received part, as booked: dividends (and, net, their withholding).
+  const yearReceivedCcy = [...dividends, ...(mode === "net" ? withholding : [])]
+    .filter((d) => d.date && ymd(d.date).startsWith(String(year)))
+    .reduce((m, d) => addCcy(m, d.currency, d.amount), {} as Record<string, number>);
   const yearEstimated = chart.reduce((s, r) => s + r.estimated, 0);
 
   const in12 = addDays(today, 365);
@@ -114,6 +130,8 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
   const costAbs = holdings.reduce((s, h) => s + Math.abs(h.costBase), 0);
   const upcoming = allPayments.filter((p) => p.pay <= addDays(realToday, 60));
   const upcomingTotal = upcoming.reduce((s, p) => s + amt(p), 0);
+  const yearPaid = asPaid(payCcy(allPayments.filter((p) => p.pay.startsWith(String(year))), { ...yearReceivedCcy }));
+  const next12Paid = asPaid(payCcy(next12));
 
   const loading = (Object.values(yahoo) as Fetch<YahooHistory>[]).filter((f) => f.state === "loading").length;
   const sum12 = (f: HoldingForecast, pick: (p: Payment) => number) => f.payments.filter((p) => p.pay <= in12).reduce((s, p) => s + pick(p), 0);
@@ -140,8 +158,9 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
 
       <div className="g4">
         <Stat label={`Expected ${year}`} value={fmtCcy(yearConfirmed + yearEstimated, base)} size="lg" color={DIV.text}
-          sub={`${fmtCcy(yearConfirmed, base)} received · ${fmtCcy(yearEstimated, base)} estimated`} />
-        <Stat label="Next 12 months" value={fmtCcy(next12Amt, base)} sub={`~${fmtCcy(next12Amt / 12, base)} / month`} />
+          sub={<>{fmtCcy(yearConfirmed, base)} received · {fmtCcy(yearEstimated, base)} estimated{yearPaid && <div>as paid: {yearPaid}</div>}</>} />
+        <Stat label="Next 12 months" value={fmtCcy(next12Amt, base)}
+          sub={<>~{fmtCcy(next12Amt / 12, base)} / month{next12Paid && <div>as paid: {next12Paid}</div>}</>} />
         <Stat label="Forward yield" value={fmtPct(longValue > 0 ? next12Gross / longValue : null)} sub="next 12M gross ÷ current value" />
         <Stat label="Yield on cost" value={fmtPct(costAbs > 0 ? next12Gross / costAbs : null)} sub="next 12M gross ÷ cost basis" />
       </div>
@@ -222,7 +241,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
                     <td><strong>{p.symbol}</strong></td>
                     <td style={{ color: "#9ca3af" }}>{p.ex ? `${p.exEstimated ? "~" : ""}${fmtDay(p.ex)}` : "—"}</td>
                     <td style={{ textAlign: "right", color: "#6b7280" }}>{fmtNum(p.perShare, 4)} {p.ccy} × {fmtNum(sharesOf[p.symbol] ?? 0, 0)}</td>
-                    <td style={{ textAlign: "right", fontWeight: 600 }} className={amt(p) < 0 ? "neg" : undefined}>{fmtCcy(amt(p), base)}</td>
+                    <td style={{ textAlign: "right", fontWeight: 600 }} className={amt(p) < 0 ? "neg" : undefined}><Two main={fmtCcy(amt(p), base)} sub={origOf(p) != null ? fmtCcy(origOf(p)!, p.ccy) : null} /></td>
                     <td>{statusPill(p)}</td>
                   </tr>
                 ))}
@@ -258,14 +277,14 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
                   {(p.declared || p.dueSince) && <span style={{ marginLeft: 6 }}>{statusPill(p)}</span>}
                 </td>
                 <td style={{ color: "#9ca3af" }}>{p.ex ? `${p.exEstimated ? "~" : ""}${fmtDay(p.ex)}` : "—"}</td>
-                <td style={{ textAlign: "right", fontWeight: 600 }} className={amt(p) < 0 ? "neg" : undefined}>{fmtCcy(amt(p), base)}</td>
+                <td style={{ textAlign: "right", fontWeight: 600 }} className={amt(p) < 0 ? "neg" : undefined}><Two main={fmtCcy(amt(p), base)} sub={origOf(p) != null ? fmtCcy(origOf(p)!, p.ccy) : null} /></td>
               </tr>
             ))}
           </tbody>
           {upcoming.length > 0 && (
             <tfoot><tr>
               <td colSpan={3}>TOTAL</td>
-              <td style={{ textAlign: "right" }}>{fmtCcy(upcomingTotal, base)}</td>
+              <td style={{ textAlign: "right" }}><Two main={fmtCcy(upcomingTotal, base)} sub={asPaid(payCcy(upcoming))} /></td>
             </tr></tfoot>
           )}
         </table></div>
@@ -306,7 +325,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
                     <td style={{ textAlign: "right" }}>{f.projection.perShare ? `${fmtNum(f.projection.perShare, 4)} ${f.ccy}` : "—"}</td>
                     <td style={{ textAlign: "right" }}>{fmtNum(f.shares, 0)}</td>
                     <td style={{ color: "#6b7280" }}>{fmtDay(f.payments[0]?.pay)}</td>
-                    <td style={{ textAlign: "right", fontWeight: 700 }} className={y12Amt < 0 ? "neg" : undefined}>{has12 ? fmtCcy(y12Amt, base) : "—"}</td>
+                    <td style={{ textAlign: "right", fontWeight: 700 }} className={y12Amt < 0 ? "neg" : undefined}>{has12 ? <Two main={fmtCcy(y12Amt, base)} sub={asPaid(payCcy(f.payments.filter((p) => p.pay <= in12)))} /> : "—"}</td>
                     <td style={{ textAlign: "right" }}>{has12 && f.valueBase > 0 ? fmtPct(y12Gross / f.valueBase) : "—"}</td>
                     <td style={{ fontSize: 11, color: "#9ca3af" }}>
                       {yahoo[f.symbol]?.state === "loading" ? "…" : f.source === "ibkr" ? "IBKR history" : f.source === "yahoo" ? (f.ticker ?? "Yahoo") : "no dividends"}
@@ -327,7 +346,7 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
           </tbody>
           <tfoot><tr>
             <td colSpan={5}>TOTAL</td>
-            <td style={{ textAlign: "right" }}>{fmtCcy(next12Amt, base)}</td>
+            <td style={{ textAlign: "right" }}><Two main={fmtCcy(next12Amt, base)} sub={next12Paid} /></td>
             <td style={{ textAlign: "right" }}>{longValue > 0 ? fmtPct(next12Gross / longValue) : "—"}</td>
             <td></td>
           </tr></tfoot>
@@ -340,6 +359,16 @@ export default function ForecastTab({ data }: { data: ParsedData }) {
         </div>
       </div>
     </div>
+  );
+}
+
+// An amount in the base currency with, under it, what it is in the currency paid.
+function Two({ main, sub }: { main: string; sub: string | null }) {
+  return (
+    <span style={{ display: "inline-block", textAlign: "right", whiteSpace: "nowrap" }}>
+      {main}
+      {sub && <span style={{ display: "block", fontSize: 11, color: "#9ca3af", fontWeight: 400 }}>{sub}</span>}
+    </span>
   );
 }
 
