@@ -75,6 +75,18 @@ const relDays = (date: string, today: string) => {
   return n === 0 ? "today" : n === 1 ? "tomorrow" : n === -1 ? "yesterday" : n > 0 ? `in ${n} days` : `${-n} days ago`;
 };
 
+// Shares behind a received dividend: amount ÷ rate. IBKR's description rounds
+// the rate (0.7159 for 0.71579…), so 38 shares came out as 37.99: a result
+// within 0.5% of a whole number is that whole number, and the rate is then
+// the exact amount ÷ shares.
+function sharesOf(amount: number, perShare: number | null): { shares: number | null; perShare: number | null } {
+  if (!perShare || !amount) return { shares: null, perShare };
+  const raw = amount / perShare;
+  const whole = Math.round(raw);
+  if (whole > 0 && Math.abs(raw - whole) / whole < 0.005) return { shares: whole, perShare: amount / whole };
+  return { shares: Math.round(raw * 1000) / 1000, perShare };
+}
+
 // The pay or ex-date of a Nasdaq row that describes the same dividend.
 const sameDividend = (r: CalRow, pay: string, ex: string | null, tol: number) =>
   (r.pay != null && Math.abs(daysBetween(r.pay, pay)) <= tol) || (ex != null && r.ex != null && Math.abs(daysBetween(r.ex, ex)) <= tol);
@@ -132,8 +144,7 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
         const ann = cal[r.symbol]?.find((c) => sameDividend(c, r.pay, ex, 3))?.declared ?? null;
         out.push({
           id: `r|${r.symbol}|${r.pay}`, symbol: r.symbol, name: nameOf(r.symbol), status: "received",
-          pay: r.pay, ex, exEstimated: false, ann, perShare: r.perShare, ccy: r.ccy,
-          shares: r.perShare ? Math.round((r.grossOrig / r.perShare) * 1000) / 1000 : null,
+          pay: r.pay, ex, exEstimated: false, ann, ...sharesOf(r.grossOrig, r.perShare), ccy: r.ccy,
           gross: r.gross, net: r.net, rate: r.grossOrig ? r.gross / r.grossOrig : fx[r.ccy] ?? 0,
         });
       });
