@@ -290,6 +290,15 @@ async function refresh(req: NextRequest) {
       accounts: meta.account_id, fromDate: meta.from_date, toDate: meta.to_date, navEnding: meta.nav_ending,
     });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
+    const msg = e instanceof Error ? e.message : String(e);
+    // An expired or revoked Flex token stops every refresh, the daily one included,
+    // until a new one is set: say how, rather than echo IBKR's one-liner.
+    const token = /IBKR (1012|1015)\b/.test(msg);
+    return NextResponse.json({
+      error: token
+        ? `${msg} — generate a new Flex Web Service token in IBKR (Settings → Account Settings → Flex Web Service), `
+          + "put it in IBKR_FLEX_TOKEN on Vercel and redeploy. Until then the data stays at the last successful sync."
+        : msg,
+    }, { status: 502 });
   }
 }
