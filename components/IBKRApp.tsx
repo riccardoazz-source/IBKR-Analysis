@@ -13,6 +13,7 @@ import BenchmarksTab from "@/components/tabs/BenchmarksTab";
 import DividendsTab from "@/components/tabs/DividendsTab";
 import ForecastTab from "@/components/tabs/ForecastTab";
 import CalendarTab from "@/components/tabs/CalendarTab";
+import SettingsPanel, { tokenDaysLeft, type FlexStatus } from "@/components/SettingsPanel";
 import LeverageCard from "@/components/LeverageCard";
 import MarginSimulator from "@/components/MarginSimulator";
 import StackTables from "@/components/StackTables";
@@ -312,6 +313,8 @@ export default function IBKRApp() {
 
   /* ── Refresh from IBKR (Flex Web Service) ── */
   const [flexConfigured, setFlexConfigured] = useState(false);
+  const [flexStatus, setFlexStatus] = useState<FlexStatus | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   // seconds since the refresh started: IBKR can take minutes when it is busy
   const [refreshSecs, setRefreshSecs] = useState(0);
@@ -325,7 +328,10 @@ export default function IBKRApp() {
   useEffect(() => {
     fetch("/api/flex?probe=1")
       .then((r) => r.json())
-      .then((j: { configured?: boolean }) => setFlexConfigured(!!j.configured))
+      .then((j: { configured?: boolean; tokenExpires?: string | null }) => {
+        setFlexConfigured(!!j.configured);
+        setFlexStatus({ configured: !!j.configured, tokenExpires: j.tokenExpires ?? null });
+      })
       .catch(() => { /* route absent or offline: keep the button hidden */ });
   }, []);
 
@@ -342,7 +348,10 @@ export default function IBKRApp() {
         localStorage.setItem("ibkr_last_portfolio", j.portfolioId);
       }
     } catch (e: unknown) {
-      alert(`IBKR refresh failed: ${e instanceof Error ? e.message : String(e)}`);
+      const msg = e instanceof Error ? e.message : String(e);
+      alert(`IBKR refresh failed: ${msg}`);
+      // An expired or invalid token: open the renewal guide.
+      if (/IBKR (1012|1015)\b/.test(msg)) setShowSettings(true);
     }
     setRefreshing(false);
   };
@@ -564,6 +573,21 @@ export default function IBKRApp() {
             </button>
           )}
           <button className="btn-s" style={{ fontSize: 12, padding: "5px 12px" }} onClick={() => uploadRef.current?.click()} title="Upload a Flex XML">Upload</button>
+          {(() => {
+            // Red dot: token expiring within a month (or expired), or data stale for days.
+            const days = tokenDaysLeft(flexStatus);
+            const to = parseIBDate(data.account.toDate);
+            const stale = to ? (Date.now() - +to) / 86400000 > 4 : false;
+            const warn = (days != null && days <= 30) || stale;
+            return (
+              <button className="btn-s" onClick={() => setShowSettings(true)} aria-label="Settings and help"
+                title={days != null && days <= 30 ? (days < 0 ? "IBKR token expired" : `IBKR token expires in ${days} days`) : "Settings and help"}
+                style={{ position: "relative", fontSize: 15, padding: "3px 9px", lineHeight: "20px" }}>
+                ⚙
+                {warn && <span style={{ position: "absolute", top: -3, right: -3, width: 9, height: 9, borderRadius: 5, background: "#dc2626", border: "2px solid #fff" }} />}
+              </button>
+            );
+          })()}
         </div>
        </div>
       </div>
@@ -614,6 +638,14 @@ export default function IBKRApp() {
           ))}
         </div>
       </div>
+
+      {showSettings && (() => {
+        const synced = portfolios.find((p) => p.id === activePortfolioId)?.updated_at;
+        return (
+          <SettingsPanel status={flexStatus} dataAsOf={parseIBDate(data.account.toDate)}
+            syncedAt={synced ? new Date(synced) : null} onClose={() => setShowSettings(false)} />
+        );
+      })()}
 
       {/* Content */}
       <div className="content-pad app-wrap" style={{ padding: 16 }}>

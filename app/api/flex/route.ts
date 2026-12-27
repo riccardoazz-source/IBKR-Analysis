@@ -25,7 +25,7 @@ import { metaFromXml } from "@/lib/upload";
 // the history. An archived window that lacks a section the live query now has
 // (one added to the query later) is fetched again while IBKR still has it.
 //
-//   GET  ?probe=1  → { configured }  (the app uses it to decide whether to show the button)
+//   GET  ?probe=1  → { configured, tokenExpires }  (the app uses it to decide whether to show the button)
 //   GET            → cron path: needs "Authorization: Bearer <CRON_SECRET>", which
 //                    Vercel adds on its own when CRON_SECRET is set on the project
 //   GET ?ifStale=1 → back-up cron runs: skip when a run succeeded in the last 8h
@@ -33,7 +33,8 @@ import { metaFromXml } from "@/lib/upload";
 //   ?rebuild=1     → ignore the archive and fetch every window from IBKR again
 //
 // Env (server-side only — never NEXT_PUBLIC_): IBKR_FLEX_TOKEN, IBKR_FLEX_QUERY_ID,
-// CRON_SECRET, DATABASE_URL; optional IBKR_FLEX_FROM (yyyymmdd), IBKR_FLEX_PORTFOLIO_NAME.
+// CRON_SECRET, DATABASE_URL; optional IBKR_FLEX_FROM (yyyymmdd), IBKR_FLEX_PORTFOLIO_NAME,
+// IBKR_FLEX_TOKEN_EXPIRES (yyyy-mm-dd, for the in-app renewal reminder).
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -150,7 +151,15 @@ async function resolveFrom(): Promise<{ from: string; source: string }> {
 }
 
 export async function GET(req: NextRequest) {
-  if (req.nextUrl.searchParams.get("probe")) return NextResponse.json({ configured: configured() && dbConfigured() });
+  if (req.nextUrl.searchParams.get("probe")) {
+    // The token's expiry is not something IBKR reports: IBKR_FLEX_TOKEN_EXPIRES
+    // (yyyy-mm-dd), set by hand with the token, drives the in-app reminder.
+    const exp = (process.env.IBKR_FLEX_TOKEN_EXPIRES || "").trim();
+    return NextResponse.json({
+      configured: configured() && dbConfigured(),
+      tokenExpires: /^\d{4}-\d{2}-\d{2}$/.test(exp) ? exp : null,
+    });
+  }
   return refresh(req);
 }
 

@@ -42,6 +42,8 @@ button,input,select,textarea{font-family:inherit;}
 .cal-amt{font-weight:400;opacity:.85;}
 @media(max-width:1000px){.cal-amt{display:none;}}
 @media(max-width:640px){.cal-cell{min-height:72px;}.cal-chip{font-size:10px;line-height:15px;padding:0 2px!important;}}
+/* settings panel: two-column lists that wrap instead of scrolling */
+.set-status td{white-space:normal;vertical-align:top;}
 /* dialog: a sheet from the bottom on a phone, a centred card on a wider screen */
 .sheet-bg{position:fixed;inset:0;background:rgba(17,24,39,.45);z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;}
 .sheet{background:#fff;width:100%;max-width:420px;max-height:calc(100vh - 48px);overflow-y:auto;border-radius:16px;padding:20px 24px 24px;box-shadow:0 20px 50px rgba(0,0,0,.2);}
