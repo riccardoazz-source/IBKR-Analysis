@@ -75,6 +75,12 @@ const prevYmd = (ymd: string) =>
 
 const ymdDate = (y: string) => new Date(Date.UTC(+y.slice(0, 4), +y.slice(4, 6) - 1, +y.slice(6, 8)));
 const daysIn = (fd: string, td: string) => Math.round((+ymdDate(td) - +ymdDate(fd)) / 86400000) + 1;
+function prevTradingDay(ymd: string): string {
+  let d = ymdDate(ymd);
+  do { d = new Date(+d - 86400000); } while (!hasTradingDay(fmtYmd(d), fmtYmd(d)));
+  return fmtYmd(d);
+}
+const fmtYmd = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, "");
 // A weekday that isn't 25 December or 1 January (closed nearly everywhere).
 function hasTradingDay(fd: string, td: string): boolean {
   for (let d = ymdDate(fd); d <= ymdDate(td); d = new Date(+d + 86400000)) {
@@ -110,7 +116,24 @@ const RUN_BUDGET_MS = 270 * 1000; // inside maxDuration (300 s), with room to st
 const ATTEMPT_MS = 65 * 1000;
 let runStarted = 0;
 
-async function fetchWindow(token: string, queryId: string, w: { fd: string; td: string }): Promise<string> {
+async function fetchWindow(token: string, queryId: string, w: { fd: string; td: string }, newest = false): Promise<string> {
+  // The newest window: IBKR can refuse the last day or two for a while (1001)
+  // when its statements for them aren't ready, around holidays especially.
+  // Before waiting it out, try ending one, two, three trading days earlier:
+  // data up to a few days ago beats none, and the next run fills the rest.
+  if (newest) {
+    let td = w.td;
+    for (let step = 0; step < 4 && td >= w.fd; step++) {
+      try {
+        return await fetchWindowOnce(token, queryId, { fd: w.fd, td });
+      } catch (e) {
+        const transient = e instanceof FlexError ? isRetryCode(e.code) : e instanceof PendingTooLong;
+        if (!transient) throw e;
+      }
+      td = prevTradingDay(td);
+      await sleep(5000);
+    }
+  }
   for (let attempt = 0; ; attempt++) {
     try {
       return await fetchWindowOnce(token, queryId, w);
@@ -236,12 +259,12 @@ async function refresh(req: NextRequest) {
     let reference: string[] | null = null;
     let fetches = 0;
 
-    const live = async (w: { fd: string; td: string }) => {
+    const live = async (w: { fd: string; td: string }, newest = false) => {
       if (fetches >= MAX_FETCHES) {
         throw new Error(`More than ${MAX_FETCHES} windows to fetch in one run — run it again to continue; archived windows are kept`);
       }
       fetches++;
-      return fetchWindow(token, queryId, w);
+      return fetchWindow(token, queryId, w, newest);
     };
     const keep = async (w: { fd: string; td: string }, xml: string, sections: string[]) => {
       await archiveWindow(queryId, w.fd, w.td, gzipSync(Buffer.from(xml, "utf8")), sections);
@@ -279,11 +302,12 @@ async function refresh(req: NextRequest) {
       }
 
       try {
-        const xml = await live(w);
+        const xml = await live(w, i === windows.length - 1);
         results[i] = xml;
         const sections = sectionNames(xml);
         reference ??= sections;
-        if (settled) await keep(w, xml, sections);
+        // never the newest window: it may have been cut short (see fetchWindow)
+        if (settled && i < windows.length - 1) await keep(w, xml, sections);
       } catch (e) {
         // 1003 "Statement is not available": nothing to report for that window —
         // before the account opened, or a window that began today.
