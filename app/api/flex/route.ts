@@ -73,6 +73,17 @@ function authorized(req: NextRequest): "cron" | "app" | null {
 const prevYmd = (ymd: string) =>
   new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8)) - 86400000).toISOString().slice(0, 10).replace(/-/g, "");
 
+const ymdDate = (y: string) => new Date(Date.UTC(+y.slice(0, 4), +y.slice(4, 6) - 1, +y.slice(6, 8)));
+const daysIn = (fd: string, td: string) => Math.round((+ymdDate(td) - +ymdDate(fd)) / 86400000) + 1;
+// A weekday that isn't 25 December or 1 January (closed nearly everywhere).
+function hasTradingDay(fd: string, td: string): boolean {
+  for (let d = ymdDate(fd); d <= ymdDate(td); d = new Date(+d + 86400000)) {
+    const md = d.toISOString().slice(5, 10);
+    if (d.getUTCDay() % 6 !== 0 && md !== "12-25" && md !== "01-01") return true;
+  }
+  return false;
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 class FlexError extends Error {
@@ -109,7 +120,7 @@ async function fetchWindow(token: string, queryId: string, w: { fd: string; td: 
       // one more attempt can itself take ~60s (request + 8 paced polls)
       if (!transient || wait == null || Date.now() - runStarted + wait + ATTEMPT_MS > RUN_BUDGET_MS) {
         if (transient && e instanceof FlexError) {
-          throw new FlexError(e.code, `${e.detail} (still failing after ${attempt + 1} tries over ${Math.round((Date.now() - runStarted) / 1000)}s — IBKR's side; the next scheduled run will try again)`);
+          throw new FlexError(e.code, `${e.detail} (period ${w.fd}–${w.td}, still failing after ${attempt + 1} tries over ${Math.round((Date.now() - runStarted) / 1000)}s — IBKR's side; the next scheduled run will try again)`);
         }
         throw e;
       }
@@ -206,7 +217,10 @@ async function refresh(req: NextRequest) {
     // business day that hasn't closed yet makes IBKR answer 1001 "could not be
     // generated" (weekends worked, Monday didn't). Nothing is lost: the latest
     // data IBKR has is always the previous business day.
-    const windows = planWindows(from, prevYmd(today));
+    // A trailing window with no trading day in it (a weekend, Christmas) has
+    // nothing to report, and IBKR answers it with 1001 rather than an empty
+    // statement: it happens on the day the 365-day windows roll over.
+    const windows = planWindows(from, prevYmd(today)).filter((w, i, all) => i < all.length - 1 || hasTradingDay(w.fd, w.td));
 
     const token = process.env.IBKR_FLEX_TOKEN!;
     const queryId = process.env.IBKR_FLEX_QUERY_ID!;
@@ -274,6 +288,12 @@ async function refresh(req: NextRequest) {
         // 1003 "Statement is not available": nothing to report for that window —
         // before the account opened, or a window that began today.
         if (e instanceof FlexError && e.code === "1003") { skipped.push(w.fd); continue; }
+        // The newest window only a few days long and IBKR still busy with it:
+        // save everything up to the window before, rather than nothing; the
+        // next run picks the last days up.
+        if (i === windows.length - 1 && i > 0 && e instanceof FlexError && isRetryCode(e.code) && daysIn(w.fd, w.td) <= 7) {
+          skipped.push(w.fd); continue;
+        }
         throw e;
       }
     }
@@ -305,7 +325,7 @@ async function refresh(req: NextRequest) {
     const token = /IBKR (1012|1015)\b/.test(msg);
     return NextResponse.json({
       error: token
-        ? `${msg} — generate a new Flex Web Service token in IBKR (Settings → Account Settings → Flex Web Service), `
+        ? `${msg} — generate a new Flex Web Service token in IBKR (Performance & Reports → Flex Queries → Flex Web Service Configuration ⚙ — the ⚙ guide in the app shows each step), `
           + "put it in IBKR_FLEX_TOKEN on Vercel and redeploy. Until then the data stays at the last successful sync."
         : msg,
     }, { status: 502 });
