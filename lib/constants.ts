@@ -77,6 +77,7 @@ tfoot td{padding:8px 10px;font-size:13px;font-variant-numeric:tabular-nums;borde
 .app-root{background:#f4f5f7;}
 .app-wrap{max-width:1360px;margin-left:auto;margin-right:auto;}
 .app-header{background:#fff;border-bottom:1px solid #e5e7eb;position:sticky;top:0;z-index:100;}
+.hdr-gear-phone{display:none;}
 .app-header-row{padding:8px 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;}
 .app-tabs{background:#fff;border-bottom:1px solid #e5e7eb;position:sticky;top:var(--hdr-h,52px);z-index:99;box-shadow:0 1px 3px rgba(16,24,40,.05);}
 .app-tabs-scroll{display:flex;overflow-x:auto;padding:0 8px;scrollbar-width:none;}
@@ -112,6 +113,8 @@ tfoot td{padding:8px 10px;font-size:13px;font-variant-numeric:tabular-nums;borde
   .app-tabs{top:0;}
   .app-tabs::after{content:"";position:absolute;right:0;top:0;bottom:1px;width:28px;pointer-events:none;background:linear-gradient(90deg,rgba(255,255,255,0),#fff);}
   .app-header-row{padding:8px 12px;}
+  .hdr-gear-phone{display:inline-block;}
+  .hdr-gear-wide{display:none;}
   .hdr-nav{font-size:15px!important;}
   thead th{padding:7px 8px;}
   tbody td,tfoot td{padding:7px 8px;font-size:12.5px;}

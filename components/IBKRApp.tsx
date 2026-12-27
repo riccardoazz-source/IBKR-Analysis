@@ -491,6 +491,22 @@ export default function IBKRApp() {
   const pnlTotal = data.positions.reduce((s, p) => s + p.unrealizedPnlBase, 0);
   const activePortfolioName = portfolios.find((p) => p.id === activePortfolioId)?.name || data.account.alias || data.account.name || data.account.id;
 
+  // Settings & help. Red dot: token expiring within a month (or expired), or data stale for days.
+  const gear = (cls: string) => {
+    const days = tokenDaysLeft(flexStatus);
+    const to = parseIBDate(data.account.toDate);
+    const stale = to ? (Date.now() - +to) / 86400000 > 4 : false;
+    const warn = (days != null && days <= 30) || stale;
+    return (
+      <button className={`btn-s ${cls}`} onClick={() => setShowSettings(true)} aria-label="Settings and help"
+        title={days != null && days <= 30 ? (days < 0 ? "IBKR token expired" : `IBKR token expires in ${days} days`) : "Settings and help"}
+        style={{ position: "relative", fontSize: 15, padding: "3px 9px", lineHeight: "20px" }}>
+        ⚙
+        {warn && <span style={{ position: "absolute", top: -3, right: -3, width: 9, height: 9, borderRadius: 5, background: "#dc2626", border: "2px solid #fff" }} />}
+      </button>
+    );
+  };
+
   return (
     <div className="app-root" ref={rootRef} style={{ color: "#374151", minHeight: "100vh" }}>
       <style>{CSS}</style>
@@ -533,6 +549,7 @@ export default function IBKRApp() {
               >✎</button>
             );
           })()}
+          {gear("hdr-gear-phone")}
           {(() => {
             // How fresh the numbers are: the statement's last day, and when this
             // portfolio was last saved (the daily IBKR sync, or an upload).
@@ -573,21 +590,7 @@ export default function IBKRApp() {
             </button>
           )}
           <button className="btn-s" style={{ fontSize: 12, padding: "5px 12px" }} onClick={() => uploadRef.current?.click()} title="Upload a Flex XML">Upload</button>
-          {(() => {
-            // Red dot: token expiring within a month (or expired), or data stale for days.
-            const days = tokenDaysLeft(flexStatus);
-            const to = parseIBDate(data.account.toDate);
-            const stale = to ? (Date.now() - +to) / 86400000 > 4 : false;
-            const warn = (days != null && days <= 30) || stale;
-            return (
-              <button className="btn-s" onClick={() => setShowSettings(true)} aria-label="Settings and help"
-                title={days != null && days <= 30 ? (days < 0 ? "IBKR token expired" : `IBKR token expires in ${days} days`) : "Settings and help"}
-                style={{ position: "relative", fontSize: 15, padding: "3px 9px", lineHeight: "20px" }}>
-                ⚙
-                {warn && <span style={{ position: "absolute", top: -3, right: -3, width: 9, height: 9, borderRadius: 5, background: "#dc2626", border: "2px solid #fff" }} />}
-              </button>
-            );
-          })()}
+          {gear("hdr-gear-wide")}
         </div>
        </div>
       </div>
