@@ -534,7 +534,9 @@ export default function IBKRApp() {
             >
               {multi.combined && <option value="all">All accounts</option>}
               {multi.accounts.map((a) => (
-                <option key={a.account.id} value={a.account.id}>{acctLabel(a.account)}</option>
+                <option key={a.account.id} value={a.account.id}>
+                  {acctLabel(a.account) === a.account.id ? a.account.id : `${acctLabel(a.account)} (${a.account.id})`}
+                </option>
               ))}
             </select>
           )}
