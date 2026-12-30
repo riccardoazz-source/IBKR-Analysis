@@ -150,28 +150,40 @@ export function twrIndex(
  * moved to that ex-date, and accruals still unpaid count from their ex-date
  * too; otherwise the "excluding dividends" lines would count them as price
  * gains until paid. Gross, in the base currency, as the dividends themselves.
+ *
+ * Only from `settledAt` on: the day after the statement starts, or later when
+ * the positions were transferred in after it. Before then the capital is not
+ * all there (a dividend on a few hundred euros of opening cash reads as a fall
+ * of several percent), and the accrual may not even be in this account's NAV:
+ * those dividends stay on their pay date, as IBKR pays them.
  */
-export function dividendsAtEx(dividends: CashTxn[], accruals: DividendAccrual[] = [], firstDay?: Date): Flow[] {
+export function dividendsAtEx(dividends: CashTxn[], accruals: DividendAccrual[] = [], settledAt = -Infinity): Flow[] {
   const DAY = 86400000;
   const out: Flow[] = [];
-  // A dividend that went ex before the statement began was already in the
-  // opening NAV (as an accrual): it is part of the starting capital, not a
-  // gain of the period, so it is left out rather than piled onto day one.
-  // Day one itself too: the capital then is often only the opening cash, the
-  // positions transferred in arriving a day or two later, and a dividend on
-  // that base reads as a fall of several percent.
-  const from = firstDay ? dayKey(+firstDay) : "";
-  const push = (f: Flow) => { if (!from || dayKey(f.ts) > from) out.push(f); };
+  const ok = (ts: number) => ts >= settledAt;
   dividends.forEach((d) => {
     const dt = d.date || parseIBDate(d.dateTime);
     if (!dt) return;
     const a = accruals.find((x) => x.symbol === d.symbol && x.exDate && x.payDate
       && Math.abs(+x.payDate - +dt) <= 3 * DAY && +x.exDate <= +dt);
-    push({ ts: +(a?.exDate ?? dt), amount: d.amount * d.fxRate });
+    const ex = a?.exDate && ok(+a.exDate) ? +a.exDate : +dt;
+    out.push({ ts: ex, amount: d.amount * d.fxRate });
   });
-  accruals.filter((a) => a.open && a.exDate && a.grossAmount > 0)
-    .forEach((a) => push({ ts: +a.exDate!, amount: a.grossAmount * (a.fxRate > 0 ? a.fxRate : 1) }));
+  accruals.filter((a) => a.open && a.exDate && a.grossAmount > 0 && ok(+a.exDate))
+    .forEach((a) => out.push({ ts: +a.exDate!, amount: a.grossAmount * (a.fxRate > 0 ? a.fxRate : 1) }));
   return out;
+}
+
+/** The first day dividends can be dated at their ex-date (see dividendsAtEx). */
+export function exSettledAt(dailyNav: DailyNavPoint[], startingValue: number, assetTransfers: number): number {
+  if (!dailyNav.length) return -Infinity;
+  let ts = +dailyNav[0].date + 86400000;
+  if (assetTransfers > 0) {
+    const threshold = (startingValue || 0) + assetTransfers * 0.7;
+    const found = dailyNav.find((p) => p.total >= threshold);
+    if (found) ts = Math.max(ts, +found.date + 86400000);
+  }
+  return ts;
 }
 
 /** Money in and out of the account, as twrIndex takes it. */

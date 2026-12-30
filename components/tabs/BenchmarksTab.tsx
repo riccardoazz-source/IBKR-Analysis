@@ -3,7 +3,7 @@ import { useState, useMemo } from "react";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from "recharts";
 import Stat from "@/components/Stat";
 import { fmtCcy, fmtPct, fmtDateS, dayKey } from "@/lib/formatters";
-import { twrIndex, cashFlows, dividendsAtEx } from "@/lib/math";
+import { twrIndex, cashFlows, dividendsAtEx, exSettledAt } from "@/lib/math";
 import { parseIBDate } from "@/lib/parser";
 import type { ParsedData, Benchmarks } from "@/lib/types";
 
@@ -41,7 +41,8 @@ export default function BenchmarksTab({ data, benchmarks, setBenchmarks }: Props
   const startV = (nav.startingValue || 0) + (nav.assetTransfers || 0);
   // received, plus the change in those declared but not paid yet: the NAV holds both
   const totalDivs = dividends.reduce((s, d) => s + d.amount * d.fxRate, 0) + (nav.dividendAccruals || 0);
-  const divsAtEx = useMemo(() => dividendsAtEx(dividends, data.dividendAccruals, dailyNav[0]?.date), [dividends, data.dividendAccruals, dailyNav]);
+  const divsAtEx = useMemo(() => dividendsAtEx(dividends, data.dividendAccruals, exSettledAt(dailyNav, nav.startingValue, nav.assetTransfers)),
+    [dividends, data.dividendAccruals, dailyNav, nav]);
   const depNet = deposits.reduce((s, d) => s + d.amount * d.fxRate, 0);
   const transferNet = (transfers || []).reduce((s, t) => s + t.amount * t.fxRate, 0);
   const totalInvested = startV + depNet + transferNet;
