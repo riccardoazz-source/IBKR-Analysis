@@ -115,12 +115,14 @@ export default function PortfolioChart({ data }: Props) {
     });
     const START: Base = { nav: nav.startingValue || 0, cumFlow: 0, cumDiv: 0, idxTotal: 1, idxPrice: 1 };
     if (period === "MAX") return rebase(dailyPts, START);
-    const now = Date.now();
+    // Counted back from the last day with data, not from today: when the data
+    // is a few days old (holidays, a failed refresh) 5D would otherwise be empty.
+    const now = dailyPts[dailyPts.length - 1].ts;
     const cuts: Record<string, number> = {
       "5D": now - 5 * 864e5,
       "1M": now - 30 * 864e5,
       "6M": now - 182 * 864e5,
-      YTD: +new Date(new Date().getFullYear(), 0, 1),
+      YTD: Date.UTC(new Date(now).getUTCFullYear(), 0, 1),
       "1Y": now - 365 * 864e5,
       "5Y": now - 5 * 365 * 864e5,
     };

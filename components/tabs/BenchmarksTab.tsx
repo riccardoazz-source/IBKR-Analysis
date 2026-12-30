@@ -153,12 +153,13 @@ export default function BenchmarksTab({ data, benchmarks, setBenchmarks }: Props
     // Step 1: slice by period
     let slice = chartData;
     if (period !== "MAX") {
-      const now = Date.now();
+      // from the last day with data, not today (see PortfolioChart)
+      const now = new Date(chartData[chartData.length - 1].date as string).getTime();
       const cuts: Record<string, number> = {
         "5D": now - 5 * 864e5,
         "1M": now - 30 * 864e5,
         "6M": now - 182 * 864e5,
-        YTD: +new Date(new Date().getFullYear(), 0, 1),
+        YTD: Date.UTC(new Date(now).getUTCFullYear(), 0, 1),
         "1Y": now - 365 * 864e5,
         "5Y": now - 5 * 365 * 864e5,
       };
