@@ -157,8 +157,11 @@ export function dividendsAtEx(dividends: CashTxn[], accruals: DividendAccrual[] 
   // A dividend that went ex before the statement began was already in the
   // opening NAV (as an accrual): it is part of the starting capital, not a
   // gain of the period, so it is left out rather than piled onto day one.
+  // Day one itself too: the capital then is often only the opening cash, the
+  // positions transferred in arriving a day or two later, and a dividend on
+  // that base reads as a fall of several percent.
   const from = firstDay ? dayKey(+firstDay) : "";
-  const push = (f: Flow) => { if (!from || dayKey(f.ts) >= from) out.push(f); };
+  const push = (f: Flow) => { if (!from || dayKey(f.ts) > from) out.push(f); };
   dividends.forEach((d) => {
     const dt = d.date || parseIBDate(d.dateTime);
     if (!dt) return;
