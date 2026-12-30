@@ -21,7 +21,7 @@ export function tokenDaysLeft(s: FlexStatus | null): number | null {
 }
 
 const RED = "#dc2626";
-const fmtDay = (s: string) => new Date(`${s}T12:00:00Z`).toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" });
+const fmtDay = (s: string) => new Date(`${s}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
 export default function SettingsPanel({ status, dataAsOf, syncedAt, onClose }: {
   status: FlexStatus | null;
@@ -42,43 +42,43 @@ export default function SettingsPanel({ status, dataAsOf, syncedAt, onClose }: {
     <div className="sheet-bg" onClick={onClose}>
       <div className="sheet" style={{ maxWidth: 620 }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Settings">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-          <div style={{ fontSize: 20, fontWeight: 800 }}>Impostazioni e aiuto</div>
+          <div style={{ fontSize: 20, fontWeight: 800 }}>Settings &amp; help</div>
           <button className="btn-s" onClick={onClose} aria-label="Close">✕</button>
         </div>
 
-        <div className="st" style={{ marginBottom: 8 }}>Stato</div>
+        <div className="st" style={{ marginBottom: 8 }}>Status</div>
         <div style={{ marginBottom: 18 }}><table className="tbl-compact set-status"><tbody>
-          <tr><td style={{ color: "#6b7280" }}>Dati aggiornati al</td>
+          <tr><td style={{ color: "#6b7280" }}>Data as of</td>
             <td style={{ textAlign: "right", fontWeight: 600, color: staleDays != null && staleDays > 4 ? "#b45309" : undefined }}>
-              {dataAsOf ? dataAsOf.toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "—"}
+              {dataAsOf ? dataAsOf.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "—"}
             </td></tr>
-          <tr><td style={{ color: "#6b7280" }}>Ultima sincronizzazione</td>
-            <td style={{ textAlign: "right" }}>{syncedAt ? syncedAt.toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—"}</td></tr>
-          <tr><td style={{ color: "#6b7280" }}>Aggiornamento automatico IBKR</td>
-            <td style={{ textAlign: "right" }}>{status?.configured ? "attivo · ogni giorno verso le 13:00" : "non configurato"}</td></tr>
-          <tr><td style={{ color: "#6b7280" }}>Scadenza token IBKR</td>
+          <tr><td style={{ color: "#6b7280" }}>Last sync</td>
+            <td style={{ textAlign: "right" }}>{syncedAt ? syncedAt.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—"}</td></tr>
+          <tr><td style={{ color: "#6b7280" }}>Automatic IBKR refresh</td>
+            <td style={{ textAlign: "right" }}>{status?.configured ? "on · every day around 13:00 (Italy)" : "not set up"}</td></tr>
+          <tr><td style={{ color: "#6b7280" }}>IBKR token expires</td>
             <td style={{ textAlign: "right", fontWeight: 600, color: days != null && days <= 30 ? RED : undefined }}>
               {status?.tokenExpires
-                ? <>{fmtDay(status.tokenExpires)} · {days! < 0 ? "scaduto" : days === 0 ? "scade oggi" : `tra ${days} giorni`}</>
-                : <span style={{ fontWeight: 400, color: "#9ca3af" }}>non impostata (vedi passo 4)</span>}
+                ? <>{fmtDay(status.tokenExpires)} · {days! < 0 ? "expired" : days === 0 ? "today" : `in ${days} days`}</>
+                : <span style={{ fontWeight: 400, color: "#9ca3af" }}>not set (see step 4)</span>}
             </td></tr>
         </tbody></table></div>
 
         {staleDays != null && staleDays > 4 && (
           <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, padding: "8px 12px", fontSize: 12.5, color: "#92400e", marginBottom: 16 }}>
-            I dati sono fermi da {staleDays} giorni. Premi <strong>⟳ IBKR</strong>: se l&apos;errore dice <strong>1012</strong> o <strong>1015</strong> il token
-            è scaduto, segui la guida qui sotto.
+            The data hasn&apos;t moved for {staleDays} days. Press <strong>⟳ IBKR</strong>: if the error says <strong>1012</strong> or <strong>1015</strong> the token
+            has expired, follow the guide below.
           </div>
         )}
 
-        <div className="st" style={{ marginBottom: 4 }}>Quando il token IBKR scade (una volta l&apos;anno)</div>
+        <div className="st" style={{ marginBottom: 4 }}>When the IBKR token expires (once a year)</div>
         <p style={{ fontSize: 12.5, color: "#6b7280", marginBottom: 12, lineHeight: 1.5 }}>
-          Il token non si può prolungare: se ne genera uno nuovo in IBKR e lo si mette su Vercel. Le query e il Query ID
-          restano gli stessi. Ci vogliono circa 5 minuti.
+          A token can&apos;t be extended: you generate a new one in IBKR and put it on Vercel. The queries and the Query ID
+          stay the same. It takes about 5 minutes.
         </p>
 
-        <Step n={1} title="Apri le Flex Queries in IBKR">
-          Entra nel sito IBKR (Client Portal) dal computer e vai su <strong>Performance &amp; Reports → Flex Queries</strong>.
+        <Step n={1} title="Open Flex Queries in IBKR">
+          Log in to the IBKR website (Client Portal) on a computer and go to <strong>Performance &amp; Reports → Flex Queries</strong>.
           <Frame url="interactivebrokers.ie/AccountManagement/…">
             <div style={{ display: "flex", gap: 14, fontSize: 11, padding: "8px 10px", borderBottom: "1px solid #e5e7eb", color: "#374151" }}>
               <span>Portfolio</span><span>Trade</span><span>…</span>
@@ -95,8 +95,8 @@ export default function SettingsPanel({ status, dataAsOf, syncedAt, onClose }: {
           </Frame>
         </Step>
 
-        <Step n={2} title="Apri la configurazione del Flex Web Service">
-          A destra, nel riquadro <strong>Flex Web Service Configuration</strong>, clicca l&apos;<strong>ingranaggio blu</strong>.
+        <Step n={2} title="Open the Flex Web Service configuration">
+          On the right, in the <strong>Flex Web Service Configuration</strong> box, click the <strong>blue gear</strong>.
           <Frame url="interactivebrokers.ie/AccountManagement/…?action=FlexQueries">
             <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 8, padding: 10 }}>
               <Box title="Activity Flex Query">
@@ -109,9 +109,9 @@ export default function SettingsPanel({ status, dataAsOf, syncedAt, onClose }: {
           </Frame>
         </Step>
 
-        <Step n={3} title="Genera un nuovo token e copialo">
-          Scegli la <strong>scadenza più lunga</strong> (di solito 1 anno), premi <strong>Generate New Token</strong> e copia il codice.
-          Annota la data di scadenza: serve al passo 4. Non incollare il token in chat o in messaggi.
+        <Step n={3} title="Generate a new token and copy it">
+          Pick the <strong>longest expiry</strong> (usually 1 year), press <strong>Generate New Token</strong> and copy the code.
+          Note the expiry date: step 4 needs it. Never paste the token into a chat or a message.
           <Frame url="interactivebrokers.ie/AccountManagement/…">
             <div style={{ padding: 12 }}>
               <div style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, maxWidth: 300, margin: "0 auto", background: "#fff" }}>
@@ -124,11 +124,11 @@ export default function SettingsPanel({ status, dataAsOf, syncedAt, onClose }: {
           </Frame>
         </Step>
 
-        <Step n={4} title="Metti il token nuovo su Vercel">
-          Su <strong>vercel.com</strong> apri il progetto dell&apos;app → <strong>Settings → Environment Variables</strong>.
-          Su <code>IBKR_FLEX_TOKEN</code> premi <strong>⋯ → Edit</strong>, incolla il token nuovo e salva.
-          Per avere il promemoria qui nell&apos;app, crea o aggiorna anche <code>IBKR_FLEX_TOKEN_EXPIRES</code> con la data di
-          scadenza nel formato <code>2027-12-27</code>: un mese prima la rotellina diventa rossa.
+        <Step n={4} title="Put the new token on Vercel">
+          On <strong>vercel.com</strong> open the app&apos;s project → <strong>Settings → Environment Variables</strong>.
+          On <code>IBKR_FLEX_TOKEN</code> press <strong>⋯ → Edit</strong>, paste the new token and save.
+          For the reminder here in the app, also create or update <code>IBKR_FLEX_TOKEN_EXPIRES</code> with the expiry
+          date as <code>2027-12-27</code>: a month before, the gear gets a red dot.
           <Frame url="vercel.com/…/settings/environment-variables">
             <div style={{ display: "grid", gridTemplateColumns: "110px 1fr", minHeight: 110 }}>
               <div style={{ borderRight: "1px solid #e5e7eb", padding: 8, fontSize: 10, color: "#6b7280", lineHeight: 2 }}>
@@ -144,9 +144,9 @@ export default function SettingsPanel({ status, dataAsOf, syncedAt, onClose }: {
           </Frame>
         </Step>
 
-        <Step n={5} title="Rifai il deploy">
-          Sempre su Vercel, apri <strong>Deployments</strong>, sull&apos;ultimo deploy premi <strong>⋯ → Redeploy</strong> e conferma.
-          Serve perché le variabili nuove vengono lette solo da un deploy nuovo. Ci mette un paio di minuti.
+        <Step n={5} title="Redeploy">
+          Still on Vercel, open <strong>Deployments</strong>, on the latest one press <strong>⋯ → Redeploy</strong> and confirm.
+          New variables are only read by a new deployment. It takes a couple of minutes.
           <Frame url="vercel.com/…/deployments">
             <div style={{ padding: 8 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 10, padding: "6px 8px", border: "1px solid #e5e7eb", borderRadius: 6 }}>
@@ -166,10 +166,10 @@ export default function SettingsPanel({ status, dataAsOf, syncedAt, onClose }: {
           </Frame>
         </Step>
 
-        <Step n={6} title="Aggiorna l'app">
-          Torna qui e premi <strong>⟳ IBKR</strong>. Recupera da solo tutti i giorni mancanti. Se risponde <strong>1001</strong>,
-          IBKR è occupato (capita col token appena creato e nei festivi): riprova dopo un&apos;ora, oppure aspetta
-          l&apos;aggiornamento automatico del giorno dopo. Tieni la pagina aperta mentre aspetti.
+        <Step n={6} title="Refresh the app">
+          Come back here and press <strong>⟳ IBKR</strong>. It fetches all the missing days by itself. If it answers <strong>1001</strong>,
+          IBKR is busy (it happens with a brand-new token and around holidays): try again in an hour, or wait for
+          the next day&apos;s automatic refresh. Keep the page open while it works.
           <Frame url="ibkr-analysis-five.vercel.app">
             <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px" }}>
               <span style={{ fontWeight: 800, fontSize: 12 }}>IBKR</span>
@@ -180,14 +180,14 @@ export default function SettingsPanel({ status, dataAsOf, syncedAt, onClose }: {
           </Frame>
         </Step>
 
-        <div className="st" style={{ margin: "18px 0 8px" }}>Errori che puoi vedere</div>
+        <div className="st" style={{ margin: "18px 0 8px" }}>Errors you may see</div>
         <div><table className="tbl-compact set-status"><tbody>
-          <tr><td style={{ fontWeight: 700 }}>1012 · 1015</td><td style={{ whiteSpace: "normal" }}>Token scaduto o non valido: segui i passi 1–6.</td></tr>
-          <tr><td style={{ fontWeight: 700 }}>1001</td><td style={{ whiteSpace: "normal" }}>IBKR non riesce a generare l&apos;estratto in quel momento: riprova più tardi, non è un problema dell&apos;app.</td></tr>
-          <tr><td style={{ fontWeight: 700 }}>Load failed</td><td style={{ whiteSpace: "normal" }}>La connessione del telefono si è interrotta (schermo bloccato, cambio rete): ricarica la pagina, l&apos;aggiornamento può essere andato a buon fine lo stesso.</td></tr>
-          <tr><td style={{ fontWeight: 700 }}>Already refreshed</td><td style={{ whiteSpace: "normal" }}>Hai appena aggiornato: IBKR limita le richieste ravvicinate, aspetta qualche minuto.</td></tr>
+          <tr><td style={{ fontWeight: 700 }}>1012 · 1015</td><td style={{ whiteSpace: "normal" }}>Token expired or invalid: follow steps 1–6.</td></tr>
+          <tr><td style={{ fontWeight: 700 }}>1001</td><td style={{ whiteSpace: "normal" }}>IBKR can&apos;t generate the statement right now: try again later, it isn&apos;t the app.</td></tr>
+          <tr><td style={{ fontWeight: 700 }}>Load failed</td><td style={{ whiteSpace: "normal" }}>The phone&apos;s connection dropped (screen locked, network change): reload the page, the refresh may have worked anyway.</td></tr>
+          <tr><td style={{ fontWeight: 700 }}>Already refreshed</td><td style={{ whiteSpace: "normal" }}>You just refreshed: IBKR limits requests close together, wait a few minutes.</td></tr>
         </tbody></table></div>
-        <div className="note">Le schermate sono disegni indicativi delle pagine IBKR e Vercel: i nomi possono cambiare leggermente nel tempo.</div>
+        <div className="note">The screens are drawings of the IBKR and Vercel pages, not screenshots: names may change a little over time.</div>
       </div>
     </div>
   );
