@@ -151,18 +151,23 @@ export function twrIndex(
  * too; otherwise the "excluding dividends" lines would count them as price
  * gains until paid. Gross, in the base currency, as the dividends themselves.
  */
-export function dividendsAtEx(dividends: CashTxn[], accruals: DividendAccrual[] = []): Flow[] {
+export function dividendsAtEx(dividends: CashTxn[], accruals: DividendAccrual[] = [], firstDay?: Date): Flow[] {
   const DAY = 86400000;
   const out: Flow[] = [];
+  // A dividend that went ex before the statement began was already in the
+  // opening NAV (as an accrual): it is part of the starting capital, not a
+  // gain of the period, so it is left out rather than piled onto day one.
+  const from = firstDay ? dayKey(+firstDay) : "";
+  const push = (f: Flow) => { if (!from || dayKey(f.ts) >= from) out.push(f); };
   dividends.forEach((d) => {
     const dt = d.date || parseIBDate(d.dateTime);
     if (!dt) return;
     const a = accruals.find((x) => x.symbol === d.symbol && x.exDate && x.payDate
       && Math.abs(+x.payDate - +dt) <= 3 * DAY && +x.exDate <= +dt);
-    out.push({ ts: +(a?.exDate ?? dt), amount: d.amount * d.fxRate });
+    push({ ts: +(a?.exDate ?? dt), amount: d.amount * d.fxRate });
   });
   accruals.filter((a) => a.open && a.exDate && a.grossAmount > 0)
-    .forEach((a) => out.push({ ts: +a.exDate!, amount: a.grossAmount * (a.fxRate > 0 ? a.fxRate : 1) }));
+    .forEach((a) => push({ ts: +a.exDate!, amount: a.grossAmount * (a.fxRate > 0 ? a.fxRate : 1) }));
   return out;
 }
 

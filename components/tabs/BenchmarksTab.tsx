@@ -41,7 +41,7 @@ export default function BenchmarksTab({ data, benchmarks, setBenchmarks }: Props
   const startV = (nav.startingValue || 0) + (nav.assetTransfers || 0);
   // received, plus the change in those declared but not paid yet: the NAV holds both
   const totalDivs = dividends.reduce((s, d) => s + d.amount * d.fxRate, 0) + (nav.dividendAccruals || 0);
-  const divsAtEx = useMemo(() => dividendsAtEx(dividends, data.dividendAccruals), [dividends, data.dividendAccruals]);
+  const divsAtEx = useMemo(() => dividendsAtEx(dividends, data.dividendAccruals, dailyNav[0]?.date), [dividends, data.dividendAccruals, dailyNav]);
   const depNet = deposits.reduce((s, d) => s + d.amount * d.fxRate, 0);
   const transferNet = (transfers || []).reduce((s, t) => s + t.amount * t.fxRate, 0);
   const totalInvested = startV + depNet + transferNet;

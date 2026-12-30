@@ -57,7 +57,7 @@ export default function PortfolioChart({ data }: Props) {
     ...(assetIn.amount && isFinite(assetIn.ts) ? [{ ts: assetIn.ts, amount: assetIn.amount }] : []),
   ], [deposits, transfers, assetIn]);
   // dated at the ex-date, when the NAV takes them in as accruals
-  const divFlows = useMemo(() => dividendsAtEx(dividends, data.dividendAccruals), [dividends, data.dividendAccruals]);
+  const divFlows = useMemo(() => dividendsAtEx(dividends, data.dividendAccruals, dailyNav[0]?.date), [dividends, data.dividendAccruals, dailyNav]);
 
   // Per day: the NAV, the money moved in or out up to then (cumFlow) and the
   // dividends received (cumDiv), with flows on the day the NAV took them in
