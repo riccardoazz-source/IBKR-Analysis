@@ -45,7 +45,10 @@ export default function OverviewTab({ data }: { data: ParsedData; benchmarks?: B
 
   const totalInvested = startV + totalCash;
   const totalGain = nav.endingValue - totalInvested;
-  const netDivs = (nav.dividends || 0) + (nav.withholdingTax || 0);
+  // Net dividends received, plus the change in those declared but not paid yet
+  // (IBKR's dividend accruals): the NAV already holds them from the ex-date, so
+  // leaving them out would count them as price gains.
+  const netDivs = (nav.dividends || 0) + (nav.withholdingTax || 0) + (nav.dividendAccruals || 0);
   const priceGain = totalGain - netDivs;
   const simpleReturnTotal = totalInvested > 0 ? totalGain / totalInvested : null;
   const simpleReturnPrice = totalInvested > 0 ? priceGain / totalInvested : null;
@@ -55,7 +58,7 @@ export default function OverviewTab({ data }: { data: ParsedData; benchmarks?: B
       <div className="g3">
         <Stat label="Net Liquidation (NAV)" value={fmtCcy(nav.endingValue, account.currency)} size="lg" />
         <Stat label="Total Return — incl. dividends" value={fmtPct(simpleReturnTotal)} color={simpleReturnTotal != null ? (simpleReturnTotal >= 0 ? "#16a34a" : "#dc2626") : undefined} sub="(NAV − invested) / invested" />
-        <Stat label="Price Return — excl. dividends" value={fmtPct(simpleReturnPrice)} color={simpleReturnPrice != null ? (simpleReturnPrice >= 0 ? "#f59e0b" : "#dc2626") : undefined} sub="NAV excl. dividends received" />
+        <Stat label="Price Return — excl. dividends" value={fmtPct(simpleReturnPrice)} color={simpleReturnPrice != null ? (simpleReturnPrice >= 0 ? "#f59e0b" : "#dc2626") : undefined} sub="NAV excl. dividends, received and accrued" />
       </div>
       <div className="g3">
         <Stat label="Starting Capital" value={fmtCcy(startV, account.currency)} sub="opening NAV + asset transfers" />

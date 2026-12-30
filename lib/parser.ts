@@ -420,7 +420,13 @@ function parseStatements(all: Element[]): ParsedData {
         if (!(prev.grossAmount > 0) && grossAmount) prev.grossAmount = Math.abs(grossAmount);
         if (!(prev.grossRate > 0) && grossRate > 0) prev.grossRate = grossRate;
         if (!prev.payDate) prev.payDate = parseIBDate(el.getAttribute("payDate"));
-        if (open) { prev.grossAmount = Math.abs(grossAmount) || prev.grossAmount; prev.tax = tax; if (quantity) prev.quantity = Math.abs(quantity); }
+        if (open) {
+          prev.grossAmount = Math.abs(grossAmount) || prev.grossAmount; prev.tax = tax;
+          if (quantity) prev.quantity = Math.abs(quantity);
+          // valued at the statement's closing rate, as IBKR's balance shows it
+          const fx = parseFloat(el.getAttribute("fxRateToBase") || "") || 0;
+          if (fx > 0) prev.fxRate = fx;
+        }
         return;
       }
       accrualMap.set(key, {

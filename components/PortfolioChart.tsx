@@ -7,7 +7,7 @@ import {
 import { fmtCcy, fmtNum, fmtPct, fmtDateS, dayKey } from "@/lib/formatters";
 import type { ParsedData } from "@/lib/types";
 import { parseIBDate } from "@/lib/parser";
-import { twrIndex, cashFlows } from "@/lib/math";
+import { twrIndex, cashFlows, dividendsAtEx } from "@/lib/math";
 
 interface Props {
   data: ParsedData;
@@ -56,9 +56,8 @@ export default function PortfolioChart({ data }: Props) {
     ...cashFlows(deposits.map((d) => ({ ...d, date: d.date || parseIBDate(d.dateTime) })), transfers || []),
     ...(assetIn.amount && isFinite(assetIn.ts) ? [{ ts: assetIn.ts, amount: assetIn.amount }] : []),
   ], [deposits, transfers, assetIn]);
-  const divFlows = useMemo(() => dividends
-    .map((d) => ({ ts: +(d.date || parseIBDate(d.dateTime) || 0), amount: d.amount * d.fxRate }))
-    .filter((d) => d.ts > 0), [dividends]);
+  // dated at the ex-date, when the NAV takes them in as accruals
+  const divFlows = useMemo(() => dividendsAtEx(dividends, data.dividendAccruals), [dividends, data.dividendAccruals]);
 
   // Per day: the NAV, the money moved in or out up to then (cumFlow) and the
   // dividends received (cumDiv), with flows on the day the NAV took them in

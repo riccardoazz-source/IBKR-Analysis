@@ -1,5 +1,6 @@
 import { dayKey } from "./formatters";
-import type { DailyNavPoint, CashTxn, Transfer } from "./types";
+import type { DailyNavPoint, CashTxn, Transfer, DividendAccrual } from "./types";
+import { parseIBDate } from "./parser";
 
 export interface CashFlow {
   date: Date;
@@ -140,6 +141,29 @@ export function twrIndex(
   }
   // flows / dividends: per NAV day, as aligned above
   return { total, price, flows: F, dividends: D };
+}
+
+/**
+ * Dividends dated when they enter the NAV. IBKR adds a dividend to the NAV as
+ * an accrual on its ex-date (when the price drops by it) and only turns it into
+ * cash on the pay date. So a received dividend with a matching accrual is
+ * moved to that ex-date, and accruals still unpaid count from their ex-date
+ * too; otherwise the "excluding dividends" lines would count them as price
+ * gains until paid. Gross, in the base currency, as the dividends themselves.
+ */
+export function dividendsAtEx(dividends: CashTxn[], accruals: DividendAccrual[] = []): Flow[] {
+  const DAY = 86400000;
+  const out: Flow[] = [];
+  dividends.forEach((d) => {
+    const dt = d.date || parseIBDate(d.dateTime);
+    if (!dt) return;
+    const a = accruals.find((x) => x.symbol === d.symbol && x.exDate && x.payDate
+      && Math.abs(+x.payDate - +dt) <= 3 * DAY && +x.exDate <= +dt);
+    out.push({ ts: +(a?.exDate ?? dt), amount: d.amount * d.fxRate });
+  });
+  accruals.filter((a) => a.open && a.exDate && a.grossAmount > 0)
+    .forEach((a) => out.push({ ts: +a.exDate!, amount: a.grossAmount * (a.fxRate > 0 ? a.fxRate : 1) }));
+  return out;
 }
 
 /** Money in and out of the account, as twrIndex takes it. */

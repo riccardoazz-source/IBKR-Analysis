@@ -3,7 +3,7 @@ import { useState, useMemo } from "react";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from "recharts";
 import Stat from "@/components/Stat";
 import { fmtCcy, fmtPct, fmtDateS, dayKey } from "@/lib/formatters";
-import { twrIndex, cashFlows } from "@/lib/math";
+import { twrIndex, cashFlows, dividendsAtEx } from "@/lib/math";
 import { parseIBDate } from "@/lib/parser";
 import type { ParsedData, Benchmarks } from "@/lib/types";
 
@@ -39,7 +39,9 @@ export default function BenchmarksTab({ data, benchmarks, setBenchmarks }: Props
   const to = parseIBDate(account.toDate) || new Date();
 
   const startV = (nav.startingValue || 0) + (nav.assetTransfers || 0);
-  const totalDivs = dividends.reduce((s, d) => s + d.amount * d.fxRate, 0);
+  // received, plus the change in those declared but not paid yet: the NAV holds both
+  const totalDivs = dividends.reduce((s, d) => s + d.amount * d.fxRate, 0) + (nav.dividendAccruals || 0);
+  const divsAtEx = useMemo(() => dividendsAtEx(dividends, data.dividendAccruals), [dividends, data.dividendAccruals]);
   const depNet = deposits.reduce((s, d) => s + d.amount * d.fxRate, 0);
   const transferNet = (transfers || []).reduce((s, t) => s + t.amount * t.fxRate, 0);
   const totalInvested = startV + depNet + transferNet;
@@ -70,11 +72,9 @@ export default function BenchmarksTab({ data, benchmarks, setBenchmarks }: Props
       return inv;
     };
     const divMap: Record<string, number> = {};
-    dividends.forEach((d) => {
-      const dt = d.date || parseIBDate(d.dateTime);
-      if (!dt) return;
-      const k = dayKey(+dt);
-      divMap[k] = (divMap[k] || 0) + d.amount * d.fxRate;
+    divsAtEx.forEach((d) => {
+      const k = dayKey(d.ts);
+      divMap[k] = (divMap[k] || 0) + d.amount;
     });
     let cumDiv = 0;
     return dailyNav.map((pt) => {
@@ -85,20 +85,19 @@ export default function BenchmarksTab({ data, benchmarks, setBenchmarks }: Props
       const simplePrice = inv > 0 ? +((pt.total - cumDiv - inv) / inv * 100).toFixed(2) : 0;
       return { date: k, label: fmtDateS(pt.date) ?? k, cum: simpleTotal, cumNoDiv: simplePrice };
     });
-  }, [dailyNav, nav, deposits, dividends, transfers]);
+  }, [dailyNav, nav, deposits, divsAtEx, transfers]);
 
   // TWR daily series for portfolio (chain-linked sub-period returns), with
   // deposits on the day the NAV took them in (lib/math twrIndex, as Overview).
   const twrPortfolioSeries = useMemo(() => {
     if (!dailyNav || dailyNav.length < 2) return [];
     const withDate = (d: (typeof deposits)[number]) => ({ ...d, date: d.date || parseIBDate(d.dateTime) });
-    const divs = dividends.map(withDate).filter((d) => d.date).map((d) => ({ ts: +d.date!, amount: d.amount * d.fxRate }));
-    const idx = twrIndex(dailyNav, nav.startingValue || 0, cashFlows(deposits.map(withDate), transfers || []), divs);
+    const idx = twrIndex(dailyNav, nav.startingValue || 0, cashFlows(deposits.map(withDate), transfers || []), divsAtEx);
     return dailyNav.map((pt, i) => {
       const k = dayKey(+pt.date);
       return { date: k, label: fmtDateS(pt.date) ?? k, cum: +((idx.total[i] - 1) * 100).toFixed(2), cumNoDiv: +((idx.price[i] - 1) * 100).toFixed(2) };
     });
-  }, [dailyNav, nav, deposits, dividends, transfers]);
+  }, [dailyNav, nav, deposits, divsAtEx, transfers]);
 
   // Merge portfolio + benchmarks into a single chart dataset aligned by date
   const chartData = useMemo(() => {
