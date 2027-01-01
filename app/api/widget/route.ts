@@ -103,18 +103,25 @@ export async function GET() {
       data.withholding.forEach((w) => { if (w.date && monthKey(w.date.toISOString().slice(0, 10)) === m) t.net += w.amount * w.fxRate; });
       return t;
     };
+    // Each payment in the month of its pay date, as the Dividends tab counts
+    // them: a declared dividend past its pay date and not credited yet
+    // (listed as tomorrow) belongs to the month it was due in, not this one.
+    const all = forecasts.flatMap((f) => f.payments);
+    const monthOf = (p: (typeof all)[number]) => monthKey(p.dueSince ?? p.pay);
+    const sum = (ps: typeof all) => ps.reduce((t, p) => ({ gross: t.gross + p.gross, net: t.net + p.net }), { gross: 0, net: 0 });
     const rec = receivedIn(thisMonth);
-    const toCome = forecasts.flatMap((f) => f.payments).filter((p) => monthKey(p.pay) === thisMonth);
-    const prev = receivedIn(prevMonth);
+    const toCome = sum(all.filter((p) => monthOf(p) === thisMonth));
+    const prevRec = receivedIn(prevMonth);
+    const prevLate = sum(all.filter((p) => p.declared && p.dueSince && monthOf(p) === prevMonth));
     const month = {
       key: thisMonth,
-      net: r2(rec.net + toCome.reduce((s, p) => s + p.net, 0)),
-      gross: r2(rec.gross + toCome.reduce((s, p) => s + p.gross, 0)),
+      net: r2(rec.net + toCome.net),
+      gross: r2(rec.gross + toCome.gross),
       receivedNet: r2(rec.net),
       receivedGross: r2(rec.gross),
       prevKey: prevMonth,
-      prevNet: r2(prev.net),
-      prevGross: r2(prev.gross),
+      prevNet: r2(prevRec.net + prevLate.net),
+      prevGross: r2(prevRec.gross + prevLate.gross),
     };
 
     return NextResponse.json(
