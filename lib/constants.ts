@@ -45,6 +45,9 @@ button,input,select,textarea{font-family:inherit;}
 /* settings panel: two-column lists that wrap instead of scrolling */
 .set-status td{white-space:normal;vertical-align:top;}
 /* dialog: a sheet from the bottom on a phone, a centred card on a wider screen */
+.sheet-x{position:sticky;top:0;height:0;display:flex;justify-content:flex-end;z-index:5;}
+.sheet-x button{width:34px;height:34px;border-radius:17px;border:1px solid #e5e7eb;background:rgba(255,255,255,.95);box-shadow:0 2px 8px rgba(0,0,0,.12);font-size:15px;color:#374151;cursor:pointer;font-family:inherit;}
+.sheet-close{display:block;width:100%;margin-top:18px;padding:10px;border-radius:10px;border:1px solid #e5e7eb;background:#f9fafb;font-size:14px;font-weight:600;color:#111827;cursor:pointer;font-family:inherit;}
 .sheet-bg{position:fixed;inset:0;background:rgba(17,24,39,.45);z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;}
 .sheet{background:#fff;width:100%;max-width:420px;max-height:calc(100vh - 48px);overflow-y:auto;border-radius:16px;padding:20px 24px 24px;box-shadow:0 20px 50px rgba(0,0,0,.2);}
 @media(max-width:640px){

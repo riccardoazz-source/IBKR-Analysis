@@ -415,13 +415,14 @@ function DividendCard({ d, base, mode, today, onClose }: { d: Div; base: string;
   return (
     <div className="sheet-bg" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${d.symbol} dividend`}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+        {/* stays in view while the card scrolls */}
+        <div className="sheet-x"><button onClick={onClose} aria-label="Close">✕</button></div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", paddingRight: 44 }}>
           <div>
             <div style={{ fontSize: 26, fontWeight: 800, lineHeight: 1.1 }}>Dividend</div>
             <div style={{ fontSize: 14, fontWeight: 600, color: col, marginTop: 4 }}>{d.symbol}</div>
             <div style={{ fontSize: 12, color: "#6b7280" }}>{d.name}</div>
           </div>
-          <button className="btn-s" onClick={onClose} aria-label="Close">✕</button>
         </div>
         <div style={{ fontSize: 14, marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>
           {est ? "~" : ""}{fmtLong(d.pay)}
@@ -490,6 +491,7 @@ function DividendCard({ d, base, mode, today, onClose }: { d: Div; base: string;
           {d.status === "announced" && "Announced on Nasdaq, not accrued by IBKR yet. Net applies this holding's usual withholding."}
           {est && "Estimated from this holding's usual payments: date and amount may change when it is announced."}
         </div>
+        <button className="sheet-close" onClick={onClose}>Close</button>
       </div>
     </div>
   );

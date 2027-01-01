@@ -41,10 +41,8 @@ export default function SettingsPanel({ status, dataAsOf, syncedAt, onClose }: {
   return (
     <div className="sheet-bg" onClick={onClose}>
       <div className="sheet" style={{ maxWidth: 620 }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Settings">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-          <div style={{ fontSize: 20, fontWeight: 800 }}>Settings &amp; help</div>
-          <button className="btn-s" onClick={onClose} aria-label="Close">✕</button>
-        </div>
+        <div className="sheet-x"><button onClick={onClose} aria-label="Close">✕</button></div>
+        <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 14, paddingRight: 44 }}>Settings &amp; help</div>
 
         <div className="st" style={{ marginBottom: 8 }}>Status</div>
         <div style={{ marginBottom: 18 }}><table className="tbl-compact set-status"><tbody>
@@ -188,6 +186,7 @@ export default function SettingsPanel({ status, dataAsOf, syncedAt, onClose }: {
           <tr><td style={{ fontWeight: 700 }}>Already refreshed</td><td style={{ whiteSpace: "normal" }}>You just refreshed: IBKR limits requests close together, wait a few minutes.</td></tr>
         </tbody></table></div>
         <div className="note">The screens are drawings of the IBKR and Vercel pages, not screenshots: names may change a little over time.</div>
+        <button className="sheet-close" onClick={onClose}>Close</button>
       </div>
     </div>
   );
