@@ -161,7 +161,8 @@ export default function CalendarTab({ data }: { data: ParsedData }) {
         if (match) used.add(match);
         const d: Div = {
           id: `f|${f.symbol}|${p.pay}|${i}`, symbol: f.symbol, name: nameOf(f.symbol), status,
-          pay: p.pay, ex: p.ex, exEstimated: p.exEstimated, ann: match?.declared ?? null,
+          // a declared dividend past its pay date, not credited yet: on its real pay date
+          pay: p.declared && p.dueSince ? p.dueSince : p.pay, ex: p.ex, exEstimated: p.exEstimated, ann: match?.declared ?? null,
           perShare: p.perShare, ccy: p.ccy, shares: f.shares, gross: p.gross, net: p.net,
           rate: p.perShare > 0 && f.shares ? p.gross / (f.shares * p.perShare) : fx[p.ccy] ?? 0,
         };

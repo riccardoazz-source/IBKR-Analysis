@@ -168,16 +168,30 @@ export function forecastHoldings(
 
     // Declared: IBKR accruals still unpaid, then (Yahoo-led holdings only) a
     // recent ex-date with no payment yet. Both outrank the projection nearby.
+    // An accrual whose pay date has passed without the cash arriving yet (IBKR
+    // credits a day or two late, or the statement stops on the pay date) is
+    // still declared and still owed: dated tomorrow, with its pay date kept as
+    // dueSince. Leaving it out let the projection count the same dividend a
+    // second time, as an estimate "due".
+    const declaredAt: string[] = [];
     const declared: Payment[] = accruals
-      .filter((a) => a.open && a.pay && a.pay > reportDay)
-      .map((a) => make(a.pay!, a.ex, false, a.rate, (a.amount > 0 ? a.amount : h.shares * a.rate) * a.fx, true, a.ccy));
+      .filter((a) => a.open && a.pay)
+      .map((a) => {
+        const late = a.pay! <= reportDay;
+        const p = make(late ? addDays(realToday, 1) : a.pay!, a.ex, false, a.rate, (a.amount > 0 ? a.amount : h.shares * a.rate) * a.fx, true, a.ccy);
+        if (late) p.dueSince = a.pay!;
+        declaredAt.push(a.pay!);
+        return p;
+      });
     if (source === "yahoo" && yh && !accruals.length) {
       const lastPaid = pastAll.at(-1)?.pay ?? "";
       yh.events
         .filter((e) => e.date <= today && e.date > addDays(today, -35) && e.date > lastPaid)
         .forEach((e) => {
           const pay = addDays(e.date, lag ?? 7);
-          declared.push(make(pay > today ? pay : addDays(today, 1), e.date, false, e.amount, h.shares * e.amount * rate, true));
+          const p = make(pay > today ? pay : addDays(today, 1), e.date, false, e.amount, h.shares * e.amount * rate, true);
+          declared.push(p);
+          declaredAt.push(p.pay);
         });
     }
 
@@ -197,7 +211,7 @@ export function forecastHoldings(
       });
     }
     const window = projection.frequency ? periodDays(projection.frequency) / 2 : 15;
-    const keepPays = new Set(dropNearDeclared(projected.map((p) => p.dueSince ?? p.pay), declared.map((d) => d.pay), window));
+    const keepPays = new Set(dropNearDeclared(projected.map((p) => p.dueSince ?? p.pay), declaredAt, window));
     const payments = [...declared, ...projected.filter((p) => keepPays.has(p.dueSince ?? p.pay))]
       .filter((p) => p.pay > today || p.declared)
       .sort((a, b) => a.pay.localeCompare(b.pay));
